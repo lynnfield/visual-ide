@@ -31,9 +31,17 @@ jobs:
       - name: Run plugin tests
         run: ./gradlew :plugin:test --console=plain
 
+      # The milestone's acceptance check: the plugin-generated GuessGame runs on the real
+      # components library and ends on the winning guess.
+      - name: Play the generated GuessGame to a win
+        working-directory: demo/GuessGameDemo
+        run: ./gradlew test --console=plain
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: plugin-test-reports
-          path: plugin/build/reports/tests/test
+          path: |
+            plugin/build/reports/tests/test
+            demo/GuessGameDemo/build/reports/tests/test

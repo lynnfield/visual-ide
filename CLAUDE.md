@@ -295,7 +295,13 @@ resolve) **and the real published `com.genovich.components` jars** from the `com
 Gradle configuration (passed to the test JVM as `-Dvisualide.componentsLibrary`; never put them on
 the test classpath itself, they'd bring a second kotlinx-coroutines next to the IDE's).
 Library-derived nodes are tested against those real jars (`ScopeKindDiscoveryTest`, and
-`WHILE_ACTIVE` in every loop test). `testData/specimen/Components.kt` still stubs what generated
-assembly/projection code targets in a shape that differs from the real library (`Show`,
-`StateFlow`, `combine`, `@Node`/`@Diagram`); those stubs are next to retire. Follow this pattern
+`WHILE_ACTIVE` in every loop test). `testData/specimen/Components.kt` now stubs only
+`@Node`/`@Diagram` (not published yet); everything else (`Action`, `Show`, `UiState`,
+`combine`, `emitSelfWhenHaveValue`, `updateLoopUntil`, `OneOf`, kotlinx `StateFlow`) is the real
+0.2.0 library. Note the real `Show` has two constructors, so a `Show(uiStateFlow.xFlow)` default
+only resolves (and is recognized) when the `<Name>UiStateFlow` class exists. Follow this pattern
 for new node-type round-trip tests.
+
+`demo/GuessGameDemo` is a standalone Gradle project holding the plugin's raw generated GuessGame
+files on the real library; its `GuessGamePlaysToAWinTest` plays them to a win (CI runs it). If you
+change generation, regenerate those three files and keep that test green.

@@ -1,4 +1,4 @@
-package com.example
+package specimen
 
             fun <Input, T1, T2, T3> `GuessGameAssembly`(
     `uiStateFlow`: `GuessGameUiStateFlow`<Input, T1, T2, T3> = `GuessGameUiStateFlow`(),

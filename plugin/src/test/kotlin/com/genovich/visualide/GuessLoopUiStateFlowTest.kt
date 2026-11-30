@@ -47,7 +47,7 @@ class GuessLoopUiStateFlowTest : BasePlatformTestCase() {
         assertThat(code)
             .describedAs("one MutableStateFlow per T-function port")
             .contains(
-                "val `readGuessFlow`: com.genovich.components.MutableStateFlow<com.genovich.components.UiState<Input, T1>?>",
+                "val `readGuessFlow`: kotlinx.coroutines.flow.MutableStateFlow<com.genovich.components.UiState<Input, T1>?>",
             )
         assertThat(code)
             .describedAs("no flow for checkGuess — it isn't attached as a T-function")
@@ -56,7 +56,7 @@ class GuessLoopUiStateFlowTest : BasePlatformTestCase() {
             .describedAs("sealed Screen has one case per T-function")
             .contains("sealed interface Screen<Input, T1>")
             .contains(
-                "data class `ReadGuess`<Input, T1>(val state: com.genovich.components.UiState<Input, T1>) : Screen<Input, T1>",
+                "data class `ReadGuess`<Input, T1>(val state: kotlinx.coroutines.flow.StateFlow<com.genovich.components.UiState<Input, T1>>) : Screen<Input, T1>",
             )
         assertThat(code)
             .describedAs("combines every T-function's flow into the screen projection")
