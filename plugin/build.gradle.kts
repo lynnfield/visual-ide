@@ -43,6 +43,8 @@ val componentsLibrary: Configuration by configurations.creating {
 // Read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html
 dependencies {
     componentsLibrary(libs.genovich.components.whileActive)
+    componentsLibrary(libs.genovich.components.updateLoop)
+    componentsLibrary(libs.genovich.components.oneOf)
 
     testImplementation(libs.junit)
     testImplementation(libs.assertj.core)

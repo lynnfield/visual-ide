@@ -1,5 +1,7 @@
 package com.genovich.visualide
 
+import com.genovich.visualide.actions.ConstructKind
+import com.genovich.visualide.actions.LoopKind
 import com.genovich.visualide.actions.ScopeKind
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.module.Module
@@ -46,3 +48,14 @@ object ComponentsProjectDescriptor : LightProjectDescriptor() {
  * plugin itself never names it; [ScopeKindDiscoveryTest] checks that discovery really produces it.
  */
 val WHILE_ACTIVE = ScopeKind("com.genovich.components.whileActive", ScopeKind.Returns.Nothing)
+
+/**
+ * What the palette is expected to infer for the real `updateLoopUntil`
+ * (`suspend inline fun <S, R> updateLoopUntil(initial: S, step: (S) -> OneOf<S, R>): R`): loop again
+ * with `OneOf.First`, exit with `OneOf.Second`. Checked against discovery in [StateLoopTest].
+ */
+val UPDATE_LOOP_UNTIL = LoopKind(
+    fqName = "com.genovich.components.updateLoopUntil",
+    again = ConstructKind("com.genovich.components.OneOf.First", isGeneric = true),
+    exit = ConstructKind("com.genovich.components.OneOf.Second", isGeneric = true),
+)

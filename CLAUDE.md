@@ -149,8 +149,15 @@ Current node types, each in its own file:
   `ScopeKind` (FQN + whether it returns `Nothing` or the block's result) is inferred from the
   callee's signature, never hardcoded — see "Pluggable node palette" below. Replaced the old
   hardcoded `RepeatWhileActive`/`RetryUntilResult`, whose FQNs didn't exist in the published
-  library. No loop exit yet (`whileActive` never returns; `updateLoopUntil` is the planned exitable
-  loop).
+  library. `whileActive` never returns; use `StateLoop` for a loop that ends.
+- `StateLoop` — a **library-derived**, exitable state loop (design.md §1.4's Loop): e.g. the real
+  `updateLoopUntil(input) { state -> … }`. `LoopKind` is inferred from the shape
+  `inline fun <S, R> f(initial: S, step: (S) -> Sum<S, R>): R` with `Sum` sealed, one case carrying
+  `S` (loop again) and one carrying `R` (exit) — i.e. `OneOf.First`/`OneOf.Second`, unnamed by the
+  plugin. The step lambda's parameter is always `state`; the result type is the exit case's
+  wrapped type (recorded by `Construct.inferType` in the `scope` map).
+- `Construct` — design.md §2.5's Construct, single-argument form (`pkg.Case(x)`): a built-in
+  Kotlin construct; ends a `StateLoop` step with its again/exit case.
 - `TodoStub` — placeholder generated/rendered when a slot is empty.
 
 Of design.md §2.5's full value-plumbing palette, only `Tuple` and `Ref` are implemented;
@@ -183,7 +190,9 @@ Kotlin Analysis API — both for a parsed call site (`Call.signature`) and for d
 binaries alike). UAST can't be used for this: it only shows the JVM view of a compiled function
 (facade class name, `Function0`, an extra `Continuation`, `Object` for `Nothing`). `ScopeKind.of`
 classifies a signature; `NodePalette.of` collects the kinds; the tool window provides the palette
-to the "add node" menu via `LocalNodePalette`. Only the scope-call shape exists today; combinators
+to the "add node" menu via `LocalNodePalette`. Two shapes exist today (`ScopeKind`, `LoopKind` —
+the latter also exposes its again/exit `ConstructKind`s, which `KotlinAnalysis` finds by expanding
+the step type's sealed cases one level, `TypeShape.Class.sealedCases`); combinators
 (an `Action` subclass taking `Action`s, e.g. `TryAgain`) and T-function bindings (`Show`) are the
 next shapes. Kotlin's own stdlib (`kotlin.*`) never contributes kinds. See `docs/example-palette.md`.
 
@@ -250,8 +259,7 @@ in lockstep, and vice versa — they are two halves of one contract, verified by
   nodes, `Branch` over a sealed type, and the full `GuessGame` specimen (two T-functions)
   round-trip and type-check. Validates H6, completes H7. See `docs/example-rung6.md`.
 - **Known gaps, called out explicitly in the rung docs (not silently missing)**:
-  - Loop exit isn't implemented — `repeatWhileActive` has no break/return, so `Branch` can't
-    actually terminate a loop (design.md §1.4's `updateLoop` is a separate, unbuilt primitive).
+  - Loop exit: done via `StateLoop` (`updateLoopUntil`); see `docs/example-palette.md`.
   - Optional Parallel rung (D13, timeout-racing node) never attempted.
   - `Construct`/`Copy`/`Project`/`Select`/`Guard`/`Not` value-plumbing nodes not built (only
     `Tuple`+`Ref` landed — sufficient for the rung 5 target).
