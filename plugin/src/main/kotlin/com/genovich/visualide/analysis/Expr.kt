@@ -3,7 +3,7 @@ package com.genovich.visualide.analysis
 /**
  * The engine's own normalized expression IR (design.md §4.5, D12; `docs/implementation-plan.md`
  * Step 4, H5). Node parsers in `com.genovich.visualide.actions` match against these four shapes —
- * the ones the current grammar (leaf calls, `.let{}`/`repeatWhileActive{}`/`retryUntilResult{}`
+ * the ones the current grammar (leaf calls, `run{}`/library scope calls like `whileActive{}`
  * chains) actually needs — instead of touching UAST/PSI directly. [KotlinAnalysis] is the only
  * adapter that builds an [Expr] tree, so `actions` stays host-agnostic: reusable unchanged if a
  * non-IntelliJ form factor is ever added.
@@ -35,9 +35,15 @@ data class Call(
     val methodName: String?,
     val receiver: Expr?,
     val arguments: List<Expr>,
+    /**
+     * The resolved callee's declaration shape, when it resolves to a Kotlin function — what
+     * library-derived node kinds (e.g. [com.genovich.visualide.actions.ScopeCall]) match on
+     * instead of a hardcoded FQN. Null when the call doesn't resolve or isn't a Kotlin function.
+     */
+    val signature: FunctionSignature? = null,
 ) : Expr
 
-/** `receiver.selector`, e.g. `input.let { … }` or a fully-qualified `com.genovich.components.repeatWhileActive { … }`. */
+/** `receiver.selector`, e.g. `input.let { … }` or a fully-qualified `com.genovich.components.whileActive { … }`. */
 data class QualifiedCall(
     override val sourceText: String,
     override val resolvedName: String?,

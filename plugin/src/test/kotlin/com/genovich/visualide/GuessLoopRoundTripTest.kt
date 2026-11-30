@@ -3,15 +3,10 @@ package com.genovich.visualide
 import com.genovich.visualide.actions.Action
 import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.Passing
-import com.genovich.visualide.actions.RepeatWhileActive
+import com.genovich.visualide.actions.ScopeCall
 import com.genovich.visualide.analysis.KotlinAnalysis
-import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.application.smartReadAction
-import com.intellij.openapi.module.Module
-import com.intellij.openapi.roots.ContentEntry
-import com.intellij.openapi.roots.ModifiableRootModel
 import com.intellij.testFramework.LightProjectDescriptor
-import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -23,7 +18,7 @@ import kotlin.uuid.ExperimentalUuidApi
  * Rung 0 of the guess-the-number end-to-end example (design doc §6).
  *
  * Specimen `GuessLoop` — a loop over a two-step pipeline of leaf port calls,
- * `RepeatWhileActive(Passing[readGuess, checkGuess])`, using only node types the engine already
+ * `ScopeCall(whileActive, Passing[readGuess, checkGuess])`, using only node types the engine already
  * implements. Generated form (canonical, fully qualified):
  *
  *     class `GuessLoop`<Input, Output>(
@@ -31,7 +26,7 @@ import kotlin.uuid.ExperimentalUuidApi
  *         val `checkGuess`: com.genovich.components.Action<Input, Output>,
  *     ) : com.genovich.components.Action<Input, Output>() {
  *         override suspend operator fun invoke(input: Input): Output =
- *             com.genovich.components.repeatWhileActive {
+ *             com.genovich.components.whileActive {
  *                 run {
  *                     val step1 = `readGuess`(input)
  *                     val step2 = `checkGuess`(step1)
@@ -52,7 +47,7 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
 
     // Attach the real kotlin-stdlib.jar so `.let` resolves the same way it does in a real project
     // (BasePlatformTestCase's default light project has no JDK/Kotlin runtime attached at all).
-    override fun getProjectDescriptor(): LightProjectDescriptor = STDLIB_DESCRIPTOR
+    override fun getProjectDescriptor(): LightProjectDescriptor = ComponentsProjectDescriptor
 
     fun testGuessLoopRoundTrips() {
         // Make `com.genovich.components` resolvable for UAST (parsers match on resolved FqNames).
@@ -61,7 +56,8 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
         // The diagram model for GuessLoop, built directly.
         val original = ActionDefinition(
             name = "GuessLoop",
-            body = RepeatWhileActive(
+            body = ScopeCall(
+            WHILE_ACTIVE,
                 Passing(listOf(Action("readGuess"), Action("checkGuess"))),
             ),
         )
@@ -75,9 +71,12 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
         assertThat(code2).describedAs("generate ∘ parse ∘ generate must be a fixed point").isEqualTo(code1)
 
         // Structural sanity: the recovered body is Loop(Passing[readGuess, checkGuess]).
-        val loop = reparsed.body.value as? RepeatWhileActive
+        val loop = reparsed.body.value as? ScopeCall
         assertThat(loop).describedAs("top-level body should be a loop").isNotNull()
-        val passing = loop!!.body.value as? Passing
+        assertThat(loop!!.kind)
+            .describedAs("the loop kind is inferred from the real whileActive signature at the call site")
+            .isEqualTo(WHILE_ACTIVE)
+        val passing = loop.body.value as? Passing
         assertThat(passing).describedAs("loop body should be a passing pipeline").isNotNull()
         assertThat(passing!!.body.filterIsInstance<Action>().map { it.name.value })
             .isEqualTo(listOf("readGuess", "checkGuess"))
@@ -91,7 +90,8 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
 
         val definition = ActionDefinition(
             name = "GuessLoop",
-            body = RepeatWhileActive(
+            body = ScopeCall(
+            WHILE_ACTIVE,
                 Passing(listOf(Action("readGuess"), Action("checkGuess"))),
             ),
         )
@@ -117,14 +117,4 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
         }
     }
 
-    companion object {
-        private val STDLIB_DESCRIPTOR = object : LightProjectDescriptor() {
-            override fun configureModule(module: Module, model: ModifiableRootModel, contentEntry: ContentEntry) {
-                val stdlibJar = checkNotNull(PathManager.getJarPathForClass(Unit::class.java)) {
-                    "could not locate kotlin-stdlib.jar on the runtime classpath"
-                }
-                PsiTestUtil.addLibrary(module, stdlibJar)
-            }
-        }
-    }
 }
