@@ -74,7 +74,10 @@ This is a Kotlin Multiplatform Gradle project, but only one module currently has
 - **`plugin/`** — the actual product: an IntelliJ platform plugin (Kotlin/JVM + Compose via
   Jewel). All active development happens here. Entry point is
   `VisualIdeToolWindowFactory` (registers a Compose tool window tab, parses the currently open
-  file's `Action` classes into diagram models via UAST, and renders them).
+  file's `Action` classes into diagram models via UAST, and renders them). Save goes through
+  `DefinitionWriter`: the class is replaced in place in the file it came from (or written to a new
+  `<Name>.kt` next to the file that was open), with `<Name>Assembly.kt`/`<Name>UiStateFlow.kt`
+  beside it in the same package, all reformatted.
 - **`composeApp/`, `shared/`, `server/`** — leftover scaffolding from the KMP project template
   used to bootstrap the repo before the decision to pivot to an IntelliJ plugin (see README.md).
   Not part of the active product; don't extend these unless specifically asked to.
