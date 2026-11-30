@@ -8,7 +8,10 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.singleFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaNamedClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolModality
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolLocation
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
@@ -17,6 +20,7 @@ import org.jetbrains.kotlin.analysis.api.types.KaTypeParameterType
 import org.jetbrains.kotlin.idea.stubindex.KotlinTopLevelFunctionFqnNameIndex
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.idea.base.psi.kotlinFqName
 import org.jetbrains.kotlin.utils.addToStdlib.firstIsInstanceOrNull
@@ -113,6 +117,10 @@ object KotlinAnalysis {
 
             is ULambdaExpression -> Lambda(
                 sourceText = sourceText,
+                parameterNames = (expression.sourcePsi as? KtLambdaExpression)
+                    ?.valueParameters
+                    ?.mapNotNull { it.name }
+                    .orEmpty(),
                 statements = expression.body
                     .asSafely<UBlockExpression>()
                     ?.expressions
@@ -188,15 +196,18 @@ object KotlinAnalysis {
      * `Nothing`). Null when the call doesn't resolve to a named Kotlin function.
      */
     private fun signatureOf(call: KtCallExpression): FunctionSignature? = analyze(call) {
-        val symbol = call.resolveToCall()?.singleFunctionCallOrNull()?.symbol as? KaNamedFunctionSymbol
-        symbol?.let { signatureOf(it) }
+        when (val symbol = call.resolveToCall()?.singleFunctionCallOrNull()?.symbol) {
+            is KaNamedFunctionSymbol -> signatureOf(symbol)
+            is KaConstructorSymbol -> signatureOf(symbol)
+            else -> null
+        }
     }
 
     /**
      * Every top-level Kotlin function declared in [scope] (sources and attached library binaries
      * alike), as [FunctionSignature]s — the raw material for
      * [com.genovich.visualide.actions.NodePalette]. Only `inline` single-parameter functions are
-     * analyzed (a cheap PSI pre-filter), since nothing else can be a library node kind yet.
+     * analyzed (a cheap PSI pre-filter: `inline`, one or two parameters), since nothing else can be a library node kind yet.
      */
     fun discoverTopLevelFunctions(project: Project, scope: GlobalSearchScope): List<FunctionSignature> {
         val index = KotlinTopLevelFunctionFqnNameIndex.Helper
@@ -205,7 +216,7 @@ object KotlinAnalysis {
             .asSequence()
             .filterNot { it.startsWith(KOTLIN_STDLIB_PREFIX) }
             .flatMap { fqName -> index[fqName, project, scope] }
-            .filter { it.hasModifier(KtTokens.INLINE_KEYWORD) && it.valueParameters.size == 1 }
+            .filter { it.hasModifier(KtTokens.INLINE_KEYWORD) && it.valueParameters.size in 1..2 }
             .mapNotNull { function -> signatureOf(function) }
             .distinct()
             .toList()
@@ -230,13 +241,62 @@ object KotlinAnalysis {
         )
     }
 
-    private fun KaSession.typeShapeOf(type: KaType): TypeShape = when {
+    private fun KaSession.signatureOf(symbol: KaConstructorSymbol): FunctionSignature? {
+        val classId = symbol.containingClassId ?: return null
+        return FunctionSignature(
+            fqName = classId.asFqNameString(),
+            isInline = false,
+            isTopLevel = false,
+            isExtension = false,
+            typeParameters = symbol.typeParameters.map { it.name.asString() },
+            valueParameters = symbol.valueParameters.map { parameter ->
+                FunctionSignature.Parameter(parameter.name.asString(), typeShapeOf(parameter.returnType))
+            },
+            returnType = typeShapeOf(symbol.returnType),
+            isConstructor = true,
+        )
+    }
+
+    /**
+     * [expandSealed]: for a function type's result, also describe a sealed class's direct cases —
+     * that's how a state loop's `step: (S) -> OneOf<S, R>` reveals which case continues and which
+     * exits, without the plugin knowing `OneOf`'s name. One level deep only.
+     */
+    private fun KaSession.typeShapeOf(type: KaType, expandSealed: Boolean = false): TypeShape = when {
         type.isNothingType -> TypeShape.Nothing
         type is KaTypeParameterType -> TypeShape.TypeParameter(type.name.asString())
         type is KaFunctionType && !type.hasReceiver ->
-            TypeShape.Function(type.parameterTypes.size, typeShapeOf(type.returnType))
-        type is KaClassType -> TypeShape.Other(type.classId.asFqNameString())
+            TypeShape.Function(type.parameterTypes.size, typeShapeOf(type.returnType, expandSealed = true))
+        type is KaClassType -> TypeShape.Class(
+            fqName = type.classId.asFqNameString(),
+            typeArguments = type.typeArguments.map { argument ->
+                argument.type?.let { typeShapeOf(it) } ?: TypeShape.Other("*")
+            },
+            sealedCases = if (expandSealed) sealedCasesOf(type) else emptyList(),
+        )
         else -> TypeShape.Other(type.toString())
+    }
+
+    private fun KaSession.sealedCasesOf(type: KaClassType): List<SealedCase> {
+        val sealedClass = type.symbol as? KaNamedClassSymbol ?: return emptyList()
+        if (sealedClass.modality != KaSymbolModality.SEALED) return emptyList()
+        return sealedClass.sealedClassInheritors.map { case ->
+            val superType = case.superTypes
+                .filterIsInstance<KaClassType>()
+                .firstOrNull { it.classId == type.classId }
+            SealedCase(
+                fqName = case.classId?.asFqNameString() ?: case.name.asString(),
+                typeParameters = case.typeParameters.map { it.name.asString() },
+                superTypeArguments = superType?.typeArguments
+                    ?.map { argument -> argument.type?.let { typeShapeOf(it) } ?: TypeShape.Other("*") }
+                    .orEmpty(),
+                constructorParameter = case.declaredMemberScope.constructors
+                    .firstOrNull { it.isPrimary }
+                    ?.valueParameters
+                    ?.singleOrNull()
+                    ?.let { typeShapeOf(it.returnType) },
+            )
+        }
     }
 
     private const val KOTLIN_STDLIB_PREFIX = "kotlin."
