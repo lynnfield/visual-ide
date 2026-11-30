@@ -61,6 +61,8 @@ data class QualifiedCall(
 data class Lambda(
     override val sourceText: String,
     val statements: List<Stmt>,
+    /** Explicitly declared parameter names, e.g. `["state"]` for `{ state -> … }`; empty for `it`. */
+    val parameterNames: List<String> = emptyList(),
     override val resolvedName: String? = null,
     override val resolvedQualifiedName: String? = null,
 ) : Expr

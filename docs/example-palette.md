@@ -68,13 +68,52 @@ override suspend operator fun invoke(input: Input): Nothing =
   from the call site's signature. `testGuessLoopTypeChecks` and the GuessGame tests type-check the
   generated code against the real `whileActive`.
 
-Verification: the full `:plugin:test` passed (23 tests, 10 classes) on 2026-11-30.
+Verification: the full `:plugin:test` passed on 2026-11-30.
+
+## Second shape: the exitable state loop
+
+`actions/StateLoop.kt` + `actions/Construct.kt`. `LoopKind.of` accepts
+`inline fun <S, R> f(initial: S, step: (S) -> Sum<…S…, …R…>): R` where `Sum` is a sealed class with
+exactly one case carrying only `S` (loop again) and one carrying only `R` (exit), each built from a
+single-parameter primary constructor. `KotlinAnalysis` describes those cases by expanding the step
+function's sealed result type one level (`TypeShape.Class.sealedCases`, via
+`sealedClassInheritors`). For the real library that is `updateLoopUntil` with `OneOf.First` /
+`OneOf.Second`, and the plugin names neither.
+
+`Construct(kind)` is design.md §2.5's Construct in single-argument form. It ends each loop step,
+and the diagram labels it by role (↺ again / ⏏ exit) when the palette knows the loop. Typing: the
+loop's state type is its input; its result type is the type the first exit `Construct` wraps, which
+`Construct.inferType` records in the `scope` map. A nested loop of the same kind saves and restores
+that entry, so its exits don't leak out.
+
+GuessGame now ends on `Correct` (`StateLoopTest`):
+
+```kotlin
+override suspend operator fun invoke(input: Input): T3 =
+    com.genovich.components.updateLoopUntil(input) { state ->
+        run {
+            val step1 = `askGuess`(state)
+            val step2 = state.to(step1)
+            val step3 = `compare`(step2)
+            val step4 = when (val branch = step3) {
+                is specimen.TooLow -> run { val step1 = `showResult`(branch); val step2 = state; val step3 = com.genovich.components.OneOf.First(step2); step3 }
+                is specimen.TooHigh -> /* same */
+                is specimen.Correct -> run { val step1 = `showResult`(branch); val step2 = com.genovich.components.OneOf.Second(step1); step2 }
+                else -> TODO("implement body")
+            }
+            step4
+        }
+    }
+```
+
+(shown reformatted; nested `run` blocks reuse `stepN` names, so they shadow the outer ones, which is
+legal Kotlin.)
 
 ## Limitations, feeding back into the plan
 
-- Only one shape is inferred. Next: combinators (an `Action` subclass whose constructor takes
-  `Action`s: `TryAgain`, `ShowProgress`), T-function bindings (`Show`), and `updateLoopUntil`
-  (`(initial: S, step: (S) -> OneOf<S, R>): R`), which is the exitable loop.
+- Two shapes are inferred. Next: combinators (an `Action` subclass whose constructor takes
+  `Action`s: `TryAgain`, `ShowProgress`) and T-function bindings (`Show`).
+- No unification: if two exit cases wrap different types, the first one found wins.
 - Generated assembly and `UiStateFlow` code still target the stubbed `Show`/`StateFlow`/`combine`
   and `@Node`/`@Diagram`, so the whole output does not yet compile against the real library.
 - Discovery scans all top-level function keys in the index on each file switch. That is fine for

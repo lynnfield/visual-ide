@@ -17,7 +17,9 @@ import com.genovich.visualide.actions.Branch
 import com.genovich.visualide.actions.Passing
 import com.genovich.visualide.actions.Ref
 import com.genovich.visualide.actions.NodePalette
+import com.genovich.visualide.actions.Construct
 import com.genovich.visualide.actions.ScopeCall
+import com.genovich.visualide.actions.StateLoop
 import com.genovich.visualide.actions.Tuple
 import org.jetbrains.jewel.foundation.ExperimentalJewelApi
 import org.jetbrains.jewel.ui.component.IconActionButton
@@ -43,6 +45,12 @@ fun AddNewLayoutButton(
         items = {
             palette.scopeKinds.map { kind ->
                 ContextMenuItem(kind.label) { onAdd(ScopeCall(kind)) }
+            } + palette.loopKinds.flatMap { kind ->
+                listOf(
+                    ContextMenuItem("${kind.label} ↺") { onAdd(StateLoop(kind)) },
+                    ContextMenuItem("${kind.label}: again") { onAdd(Construct(kind.again)) },
+                    ContextMenuItem("${kind.label}: exit") { onAdd(Construct(kind.exit)) },
+                )
             } + listOf(
                 ContextMenuItem("Passing") { onAdd(Passing()) },
                 ContextMenuItem("Action") { onAdd(Action()) },
