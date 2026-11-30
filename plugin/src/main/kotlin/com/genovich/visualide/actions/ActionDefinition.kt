@@ -217,8 +217,8 @@ data class ActionDefinition(
 
         val flowDeclarations = tFunctionPortNames.joinToString(separator = "\n\n") { portName ->
             val (inputType, outputType) = signature.ports.getValue(portName)
-            """    val `$portName$FLOW_SUFFIX`: $COM_GENOVICH_COMPONENTS_MUTABLE_STATE_FLOW<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>?> =
-            |        $COM_GENOVICH_COMPONENTS_MUTABLE_STATE_FLOW(null)"""
+            """    val `$portName$FLOW_SUFFIX`: $MUTABLE_STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>?> =
+            |        $MUTABLE_STATE_FLOW_FQN(null)"""
                 .trimMargin()
         }
 
@@ -227,7 +227,7 @@ data class ActionDefinition(
         // redeclare its own, matching the outer class's list so callers pass the same types.
         val screenCases = tFunctionPortNames.joinToString(separator = "\n") { portName ->
             val (inputType, outputType) = signature.ports.getValue(portName)
-            "        data class `${screenCaseName(portName)}`<$typeParameters>(val state: $COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>) : Screen<$typeParameters>"
+            "        data class `${screenCaseName(portName)}`<$typeParameters>(val state: $STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>>) : Screen<$typeParameters>"
         }
 
         val combineArguments =
@@ -244,7 +244,7 @@ data class ActionDefinition(
             $screenCases
                 }
 
-                val screen: $COM_GENOVICH_COMPONENTS_STATE_FLOW<Screen<$typeParameters>?> =
+                val screen: $STATE_FLOW_FQN<Screen<$typeParameters>?> =
                     $COM_GENOVICH_COMPONENTS_COMBINE(
                         $combineArguments
                     ) { cases -> cases.firstOrNull { it != null } }
@@ -283,9 +283,10 @@ data class ActionDefinition(
     companion object {
         const val INVOKE_METHOD_NAME = "invoke"
         const val COM_GENOVICH_COMPONENTS_ACTION = "com.genovich.components.Action"
-        const val COM_GENOVICH_COMPONENTS_MUTABLE_STATE_FLOW =
-            "com.genovich.components.MutableStateFlow"
-        const val COM_GENOVICH_COMPONENTS_STATE_FLOW = "com.genovich.components.StateFlow"
+        // kotlinx.coroutines' flows, as the real components library uses (not its own types)
+        const val MUTABLE_STATE_FLOW_FQN =
+            "kotlinx.coroutines.flow.MutableStateFlow"
+        const val STATE_FLOW_FQN = "kotlinx.coroutines.flow.StateFlow"
         const val COM_GENOVICH_COMPONENTS_UI_STATE = "com.genovich.components.UiState"
         const val COM_GENOVICH_COMPONENTS_COMBINE = "com.genovich.components.combine"
         const val COM_GENOVICH_COMPONENTS_EMIT_SELF_WHEN_HAVE_VALUE =

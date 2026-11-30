@@ -83,11 +83,16 @@ class GuessLoopParseAssemblyTest : BasePlatformTestCase() {
 
     /**
      * Adds [original]'s own class file (the constructor call `<Name>Assembly`'s body needs to
-     * resolve against) plus its assembly file to the fixture, and returns the assembly's
+     * resolve against), its state projection, plus its assembly file to the fixture, and returns the assembly's
      * top-level function converted to the IR.
      */
     private fun parseAssemblyFunction(original: ActionDefinition) = run {
         myFixture.addFileToProject("GuessLoop.kt", "package specimen\n\n${original.generate()}\n")
+        // The `Show(uiStateFlow.xFlow)` default only resolves (the real Show has two constructors)
+        // once the projection class it reads from exists, as it does next to a saved assembly.
+        original.generateUiStateFlow()?.let {
+            myFixture.addFileToProject("GuessLoopUiStateFlow.kt", "package specimen\n\n$it\n")
+        }
         val psiFile = myFixture.addFileToProject(
             "GuessLoopAssembly.kt",
             "package specimen\n\n${original.generateAssembly()}\n",
