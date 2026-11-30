@@ -16,27 +16,21 @@ import com.genovich.visualide.ui.App
 import com.genovich.visualide.ui.LocalNodePalette
 import com.intellij.openapi.application.smartReadAction
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.diagnostic.logger
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.FileEditorManagerEvent
 import com.intellij.openapi.fileEditor.FileEditorManagerListener
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.openapi.vfs.findDirectory
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
-import com.intellij.psi.PsiDocumentManager
-import com.intellij.psi.PsiFile
-import com.intellij.psi.PsiManager
-import com.intellij.psi.codeStyle.CodeStyleManager
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.util.messages.impl.subscribeAsFlow
 import kotlinx.coroutines.flow.map
 import org.jetbrains.jewel.bridge.addComposeTab
 import org.jetbrains.kotlin.idea.core.util.toPsiFile
-import org.jetbrains.kotlin.name.FqName
-import org.jetbrains.kotlin.psi.KtPsiFactory
+import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.uast.UFile
 import org.jetbrains.uast.toUElementOfType
 import kotlin.uuid.ExperimentalUuidApi
@@ -64,6 +58,9 @@ class VisualIdeToolWindowFactory : ToolWindowFactory, DumbAware {
             val actions = remember { mutableStateMapOf<Uuid, ActionDefinition>() }
             val currentActionId = remember(actions) { mutableStateOf(actions.keys.firstOrNull()) }
             val palette = remember { mutableStateOf(NodePalette.Empty) }
+            // Where each definition is saved back to: the file it came from, or (for one created in
+            // the tool window) the file that was open at the time.
+            val origins = remember { mutableMapOf<Uuid, VirtualFile>() }
 
             LaunchedEffect(currentFile) {
                 val definitions = smartReadAction(project) {
@@ -84,7 +81,11 @@ class VisualIdeToolWindowFactory : ToolWindowFactory, DumbAware {
                 }
 
                 actions.clear()
-                definitions.forEach { actions[it.id] = it }
+                origins.clear()
+                definitions.forEach { definition ->
+                    actions[definition.id] = definition
+                    currentFile?.let { origins[definition.id] = it }
+                }
                 currentActionId.value = definitions.firstOrNull()?.id
             }
 
@@ -93,7 +94,7 @@ class VisualIdeToolWindowFactory : ToolWindowFactory, DumbAware {
                 App(
                     actions = actions,
                     currentActionId = currentActionId,
-                    onSave = { save(it, project) },
+                    onSave = { save(it, origins[it.id] ?: currentFile, project) },
                 )
             }
         }
@@ -128,70 +129,19 @@ private fun withRecoveredPortDefaults(
     return ActionDefinition.parseAssembly(functionInfo, definition) ?: definition
 }
 
-private fun save(actionDefinition: ActionDefinition, project: Project) {
-    val psiElementFactory = KtPsiFactory(project)
-
-    // todo make configurable
-    val dir = "src/main/kotlin"
-    val actionsPackage = FqName("com.example")
-    val assembliesPackage = actionsPackage
-
-    val actionPsiFile = psiElementFactory.createFile("${actionDefinition.name.value}.kt", "")
-    actionPsiFile.add(psiElementFactory.createPackageDirective(actionsPackage))
-    actionPsiFile.add(psiElementFactory.createNewLine())
-    actionPsiFile.add(psiElementFactory.createClass(actionDefinition.generate()))
-
-    val assemblyPsiFile =
-        psiElementFactory.createFile("${actionDefinition.name.value}${ActionDefinition.ASSEMBLY_SUFFIX}.kt", "")
-    assemblyPsiFile.add(psiElementFactory.createPackageDirective(assembliesPackage))
-    assemblyPsiFile.add(psiElementFactory.createNewLine())
-    assemblyPsiFile.add(psiElementFactory.createFunction(actionDefinition.generateAssembly()))
-
-    // only present when the definition has at least one T-function port (design.md §3.3)
-    val uiStateFlowPsiFile = actionDefinition.generateUiStateFlow()?.let { uiStateFlowCode ->
-        psiElementFactory
-            .createFile("${actionDefinition.name.value}${ActionDefinition.UI_STATE_FLOW_SUFFIX}.kt", "")
-            .apply {
-                add(psiElementFactory.createPackageDirective(assembliesPackage))
-                add(psiElementFactory.createNewLine())
-                add(psiElementFactory.createClass(uiStateFlowCode))
-            }
+/**
+ * Writes [actionDefinition] next to [origin] (the file it was parsed from, or the file that was open
+ * when it was created), in that file's package — see [DefinitionWriter]. Nothing is written when
+ * there's no Kotlin file to anchor to: the plugin never guesses a source root or package.
+ */
+private fun save(actionDefinition: ActionDefinition, origin: VirtualFile?, project: Project) {
+    val originFile = origin?.toPsiFile(project) as? KtFile ?: run {
+        logger<VisualIdeToolWindowFactory>().warn("Not saving `${actionDefinition.name.value}`: open a Kotlin file to save it next to")
+        return
     }
 
-    // 1. EXECUTE WRITE ACTION (Required for modifying the project)
-    WriteCommandAction.runWriteCommandAction(project) {
-        val targetVirtualFile = project.guessProjectDir()?.findDirectory(dir) ?: run {
-            println("$dir not found")
-            return@runWriteCommandAction
-        }
-
-        val targetDirectory =
-            PsiManager.getInstance(project).findDirectory(targetVirtualFile)?.let {
-                actionsPackage.pathSegments().fold(it) { dir, name ->
-                    dir.findSubdirectory(name.identifier) ?: dir.createSubdirectory(name.identifier)
-                }
-            } ?: run {
-                println("$targetVirtualFile not found")
-                return@runWriteCommandAction
-            }
-
-        // find and rewrite or create a new file, for the function, its assembly, and (if the
-        // definition has any T-function ports) its state projection
-        listOfNotNull(actionPsiFile, assemblyPsiFile, uiStateFlowPsiFile).forEach { psiFile ->
-            targetDirectory.findFile(psiFile.name)?.delete()
-            val file = targetDirectory.add(psiFile) as PsiFile
-
-            // have to commit the document before reformatting
-            PsiDocumentManager.getInstance(project).commitDocument(file.fileDocument)
-            CodeStyleManager.getInstance(project).reformat(file)
-
-            // 4. SHOW (Open in Editor) — only the function file, to keep the same UX as before
-            // We use the virtualFile from the *created* file, not the in-memory one
-            if (psiFile === actionPsiFile) {
-                file.virtualFile?.let { vFile ->
-                    FileEditorManager.getInstance(project).openFile(vFile, true)
-                } ?: println("File not found $file")
-            }
-        }
-    }
+    WriteCommandAction.runWriteCommandAction(project, "Save ${actionDefinition.name.value}", null, {
+        val functionFile = DefinitionWriter(project).write(actionDefinition, originFile)
+        functionFile.virtualFile?.let { FileEditorManager.getInstance(project).openFile(it, true) }
+    })
 }
