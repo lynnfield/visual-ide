@@ -23,8 +23,10 @@ object Show : ActionDefinition.PortDefault {
     /** On success, the single `flow` argument expression. */
     fun parse(expression: Expr): Result<Expr> = runCatching {
         checkNotNull(expression as? QualifiedCall) { "not a qualified call expression" }
-            .also { check(it.resolvedQualifiedName == SHOW_FQN) { "name should be $SHOW_FQN" } }
             .let { checkNotNull(it.selector as? Call) { "selector should be a call expression" } }
+            // The real library's `Show` is a data class, so this is a constructor call: match on the
+            // resolved callee (the class FQN), not the JVM-side resolved name.
+            .also { check(it.signature?.fqName == SHOW_FQN) { "callee should be $SHOW_FQN" } }
             .arguments
             .also { check(it.size == 1) { "Show should have exactly one argument" } }
             .single()
