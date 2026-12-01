@@ -50,8 +50,6 @@ class GuessLoopChecksumTest : BasePlatformTestCase() {
     }
 
     fun testChecksumStableAcrossRegenerateCycles() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val original = guessLoopDefinition()
         val code1 = fileFor(original.generate())
         val reparsed = checkNotNull(parseDefinition(code1, "GuessLoop1.kt"))
@@ -66,8 +64,6 @@ class GuessLoopChecksumTest : BasePlatformTestCase() {
     }
 
     fun testHandEditedBodyIsDetectedAsDrifted() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val code1 = fileFor(guessLoopDefinition().generate())
         // Simulate an out-of-band hand-edit: swap the pipeline order in the body text (and, since
         // a plain text swap of every occurrence keeps the port declarations self-consistent, the

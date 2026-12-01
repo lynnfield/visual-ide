@@ -79,8 +79,6 @@ class GuessLoopUiStateFlowTest : BasePlatformTestCase() {
     }
 
     fun testUiStateFlowTypeChecks() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val code = checkNotNull(guessLoopDefinition().generateUiStateFlow())
         myFixture.configureByText("GuessLoopUiStateFlow.kt", "package specimen\n\n$code\n")
         myFixture.checkHighlighting(false, false, false)
