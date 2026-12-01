@@ -67,8 +67,6 @@ class GuessLoopAssemblyTest : BasePlatformTestCase() {
     }
 
     fun testAssemblyTypeChecks() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val definition = guessLoopDefinition()
 
         // The assembly references both the GuessLoop class and its UiStateFlow projection; add

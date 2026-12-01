@@ -78,6 +78,9 @@ This is a Kotlin Multiplatform Gradle project, but only one module currently has
   `DefinitionWriter`: the class is replaced in place in the file it came from (or written to a new
   `<Name>.kt` next to the file that was open), with `<Name>Assembly.kt`/`<Name>UiStateFlow.kt`
   beside it in the same package, all reformatted.
+- **`annotations/`** — `@Node`/`@Diagram` (package `com.genovich.components`, source retention),
+  which generated classes carry but components 0.2.0 doesn't publish yet. The plugin tests attach
+  its jar; `demo/GuessGameDemo` compiles its source.
 - **`composeApp/`, `shared/`, `server/`** — leftover scaffolding from the KMP project template
   used to bootstrap the repo before the decision to pivot to an IntelliJ plugin (see README.md).
   Not part of the active product; don't extend these unless specifically asked to.
@@ -295,8 +298,8 @@ resolve) **and the real published `com.genovich.components` jars** from the `com
 Gradle configuration (passed to the test JVM as `-Dvisualide.componentsLibrary`; never put them on
 the test classpath itself, they'd bring a second kotlinx-coroutines next to the IDE's).
 Library-derived nodes are tested against those real jars (`ScopeKindDiscoveryTest`, and
-`WHILE_ACTIVE` in every loop test). `testData/specimen/Components.kt` now stubs only
-`@Node`/`@Diagram` (not published yet); everything else (`Action`, `Show`, `UiState`,
+`WHILE_ACTIVE` in every loop test). `@Node`/`@Diagram` (not published yet) come from the repo's
+`annotations/` module, whose jar is part of `componentsLibrary` too; everything else (`Action`, `Show`, `UiState`,
 `combine`, `emitSelfWhenHaveValue`, `updateLoopUntil`, `OneOf`, kotlinx `StateFlow`) is the real
 0.2.0 library. Note the real `Show` has two constructors, so a `Show(uiStateFlow.xFlow)` default
 only resolves (and is recognized) when the `<Name>UiStateFlow` class exists. Follow this pattern
