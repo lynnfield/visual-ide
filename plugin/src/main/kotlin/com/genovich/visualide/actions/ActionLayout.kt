@@ -47,6 +47,8 @@ interface ActionLayout : Iterable<ActionLayout> {
                 val parsers = listOf(
                     Action,
                     ScopeCall,
+                    StateLoop,
+                    Construct,
                     Passing,
                     TodoStub,
                     Ref,

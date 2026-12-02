@@ -23,6 +23,8 @@ intelliJPlatform = "2.10.4"
 
 [libraries]
 genovich-components-whileActive = { module = "com.genovich.components:while-active-jvm", version.ref = "genovichComponents" }
+genovich-components-updateLoop = { module = "com.genovich.components:update-loop-jvm", version.ref = "genovichComponents" }
+genovich-components-oneOf = { module = "com.genovich.components:one-of-jvm", version.ref = "genovichComponents" }
 assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertjCore" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
