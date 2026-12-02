@@ -54,6 +54,9 @@ question — before grepping or reading files blind:
 - **`docs/example-rung6.md`** — rung 5: named SSA `val`s replacing `Passing`'s `.let{}` pipe
   (the predicted H6 break), `Tuple`/`Ref` value-plumbing nodes, `Branch` over a sealed type, and
   the full `GuessGame` specimen (H6, completes H7).
+- **`docs/example-palette.md`** — the pluggable node palette: `ScopeCall`/`ScopeKind` inferred
+  from library signatures via the Kotlin Analysis API; `whileActive` recovered from the real
+  components 0.2.0 jar, replacing the hardcoded `RepeatWhileActive`/`RetryUntilResult`.
 - **`docs/example-rung7.md`** — not a new §6 rung (the ladder ended at rung 5); closes rung 2 /
   step 1's `parseAssembly` stretch goal (design.md §2.8's dependency-plane round-trip): a new
   `FunctionInfo` IR shape for top-level functions, `KotlinAnalysis.parseFunction`, and
@@ -138,10 +141,13 @@ Current node types, each in its own file:
 - `Branch` — n-way dispatch over a named sealed type; generates an exhaustive `when` with a
   required trailing `else -> TODO(...)` arm (structural type inference only mints opaque type
   variables, so Kotlin can't prove exhaustiveness itself).
-- `RepeatWhileActive` — an infinite loop (`repeatWhileActive { }`); returns `Nothing`. No
-  break/return primitive yet, so a `Branch` case can't actually exit the loop (see design.md
-  §1.4's unimplemented `updateLoop`).
-- `RetryUntilResult` — a decorator that retries its body until it returns without throwing.
+- `ScopeCall` — a **library-derived** node: a call to any `inline` top-level function whose only
+  parameter is a no-argument lambda (e.g. the real `com.genovich.components.whileActive { }`). Its
+  `ScopeKind` (FQN + whether it returns `Nothing` or the block's result) is inferred from the
+  callee's signature, never hardcoded — see "Pluggable node palette" below. Replaced the old
+  hardcoded `RepeatWhileActive`/`RetryUntilResult`, whose FQNs didn't exist in the published
+  library. No loop exit yet (`whileActive` never returns; `updateLoopUntil` is the planned exitable
+  loop).
 - `TodoStub` — placeholder generated/rendered when a slot is empty.
 
 Of design.md §2.5's full value-plumbing palette, only `Tuple` and `Ref` are implemented;
@@ -151,7 +157,8 @@ follow-up in the same shape as the existing nodes.
 `ActionLayout.parse` (the dispatcher in `ActionLayout.kt`) races all node parsers concurrently
 against a UAST expression and requires **exactly one** to succeed — zero or multiple matches are
 both errors (ambiguous grammar is a bug, not a feature). Parsers match on fully-qualified resolved
-names (e.g. `com.genovich.components.repeatWhileActive`, `kotlin.StandardKt.let`), so **only
+names (e.g. `kotlin.StandardKt.run`) or, for library-derived nodes, on the resolved callee's
+signature shape, so **only
 canonical, fully-qualified generated code round-trips** — hand-written code using imports is not
 guaranteed to parse. This is a deliberate scope boundary (see `docs/example-rung0.md`), not a bug.
 
@@ -161,6 +168,21 @@ walking the body's leaf `Action`s, threads type variables through `inferType` to
 type-checking generated class, and (`portDefaults: MutableState<Map<String, PortDefault>>`)
 attaches each derived port's assembly-plane default, when it has one other than "required" (design.md
 §1.6, §5.1) — see "T-function recognition" below.
+
+### Pluggable node palette (`actions/ScopeCall.kt`, `actions/NodePalette.kt`)
+
+Decision (2026-11-19): no hardcoded library names, no runtime. Built-in nodes exist only for
+Kotlin language constructs (`Passing`/`run`, `Tuple`, `Ref`, `Branch`/`when`) and the leaf
+`Action`; everything else is recognized by the *shape* of whatever is on the classpath (design.md
+D9). `KotlinAnalysis` builds a `FunctionSignature` IR (`analysis/FunctionSignature.kt`) via the
+Kotlin Analysis API — both for a parsed call site (`Call.signature`) and for discovery
+(`discoverTopLevelFunctions`, over `KotlinTopLevelFunctionFqnNameIndex`, sources and library
+binaries alike). UAST can't be used for this: it only shows the JVM view of a compiled function
+(facade class name, `Function0`, an extra `Continuation`, `Object` for `Nothing`). `ScopeKind.of`
+classifies a signature; `NodePalette.of` collects the kinds; the tool window provides the palette
+to the "add node" menu via `LocalNodePalette`. Only the scope-call shape exists today; combinators
+(an `Action` subclass taking `Action`s, e.g. `TryAgain`) and T-function bindings (`Show`) are the
+next shapes. Kotlin's own stdlib (`kotlin.*`) never contributes kinds. See `docs/example-palette.md`.
 
 ### T-function recognition (`actions/Show.kt`)
 
@@ -255,10 +277,14 @@ UAST/PSI types across the boundary.
 ### Tests
 
 `plugin/src/test/kotlin/.../GuessLoop{Generate,RoundTrip}Test.kt` are the reference tests for the
-round-trip contract, built around a synthetic "guess the number" specimen
-(`plugin/src/test/testData/specimen/Components.kt` supplies minimal `com.genovich.components`
-stubs so UAST can resolve symbols without depending on the real external library).
-`GuessLoopRoundTripTest` uses `BasePlatformTestCase` with a custom `LightProjectDescriptor` that
-attaches the real `kotlin-stdlib.jar` — the default light test project has no Kotlin runtime
-attached, so `.let` (which `Passing.parse` matches on) won't resolve without it. Follow this
-pattern for new node-type round-trip tests.
+round-trip contract, built around a synthetic "guess the number" specimen.
+Every fixture test uses the shared `ComponentsProjectDescriptor` (`TestSupport.kt`), which attaches
+the real `kotlin-stdlib.jar` (the default light project has no Kotlin runtime, so `run` wouldn't
+resolve) **and the real published `com.genovich.components` jars** from the `componentsLibrary`
+Gradle configuration (passed to the test JVM as `-Dvisualide.componentsLibrary`; never put them on
+the test classpath itself, they'd bring a second kotlinx-coroutines next to the IDE's).
+Library-derived nodes are tested against those real jars (`ScopeKindDiscoveryTest`, and
+`WHILE_ACTIVE` in every loop test). `testData/specimen/Components.kt` still stubs what generated
+assembly/projection code targets in a shape that differs from the real library (`Show`,
+`StateFlow`, `combine`, `@Node`/`@Diagram`); those stubs are next to retire. Follow this pattern
+for new node-type round-trip tests.
