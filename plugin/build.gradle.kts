@@ -45,6 +45,11 @@ dependencies {
     componentsLibrary(libs.genovich.components.whileActive)
     componentsLibrary(libs.genovich.components.updateLoop)
     componentsLibrary(libs.genovich.components.oneOf)
+    componentsLibrary(libs.genovich.components.action)
+    componentsLibrary(libs.genovich.components.uistate)
+    componentsLibrary(libs.genovich.components.combine)
+    // what components 0.2.0 itself depends on, so StateFlow/MutableStateFlow resolve in tests
+    componentsLibrary(libs.genovich.components.coroutines)
 
     testImplementation(libs.junit)
     testImplementation(libs.assertj.core)

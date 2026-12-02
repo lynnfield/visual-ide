@@ -31,14 +31,16 @@ class ShowTest : BasePlatformTestCase() {
     // Attach the real kotlin-stdlib.jar, same as GuessLoopRoundTripTest.
     override fun getProjectDescriptor(): LightProjectDescriptor = ComponentsProjectDescriptor
 
-    private fun guessLoopAssemblyCode() = ActionDefinition(
+    private fun guessLoop() = ActionDefinition(
         name = "GuessLoop",
         body = ScopeCall(
             WHILE_ACTIVE,
             Passing(listOf(Action("readGuess"), Action("checkGuess"))),
         ),
         portDefaults = mapOf("readGuess" to Show),
-    ).generateAssembly()
+    )
+
+    private fun guessLoopAssemblyCode() = guessLoop().generateAssembly()
 
     fun testRecognizesGeneratedShowDefault() {
         myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
@@ -69,6 +71,15 @@ class ShowTest : BasePlatformTestCase() {
     }
 
     private fun parameterDefaultValue(source: String, fileName: String, parameterName: String): Expr {
+        // The real `Show` has two constructors, so `Show(uiStateFlow.xFlow)` only resolves once the
+        // projection class (and the function class) it refers to exist, as they do on disk.
+        if (myFixture.findFileInTempDir("GuessLoopUiStateFlow.kt") == null) {
+            myFixture.addFileToProject("GuessLoop.kt", "package specimen\n\n${guessLoop().generate()}\n")
+            myFixture.addFileToProject(
+                "GuessLoopUiStateFlow.kt",
+                "package specimen\n\n${checkNotNull(guessLoop().generateUiStateFlow())}\n",
+            )
+        }
         val psiFile = myFixture.addFileToProject(fileName, source)
         return runBlocking {
             smartReadAction(project) {
