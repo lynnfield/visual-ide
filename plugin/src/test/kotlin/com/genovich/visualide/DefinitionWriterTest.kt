@@ -32,7 +32,6 @@ class DefinitionWriterTest : BasePlatformTestCase() {
     )
 
     fun testReplacesTheClassInPlaceAndWritesSiblingsInTheSamePackage() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
         val origin = myFixture.addFileToProject(
             "my/game/Game.kt",
             """
@@ -68,7 +67,6 @@ class DefinitionWriterTest : BasePlatformTestCase() {
     }
 
     fun testCreatesANewFileNextToTheOriginWhenTheClassIsNew() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
         val origin = myFixture.addFileToProject("my/game/Other.kt", "package my.game\n\nfun other() = 1\n") as KtFile
 
         val written = WriteCommandAction.writeCommandAction(project).compute<KtFile, Throwable> {

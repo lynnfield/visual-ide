@@ -10,8 +10,12 @@ kotlin {
     jvmToolchain(21)
 }
 
-// The real, published library the generated code targets (no stubs except @Node/@Diagram, see
-// src/main/kotlin/com/genovich/components/Annotations.kt).
+// @Node/@Diagram aren't published yet: compile them from the repo's annotations module.
+sourceSets.main {
+    kotlin.srcDir("../../annotations/src/main/kotlin")
+}
+
+// The real, published library the generated code targets.
 val componentsVersion = "0.2.0"
 
 dependencies {

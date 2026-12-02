@@ -43,8 +43,6 @@ class GuessLoopParseAssemblyTest : BasePlatformTestCase() {
         )
 
     fun testRecoversShowDefaultedPort() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val original = guessLoopDefinition(mapOf("readGuess" to Show))
         val bodyOnlyDefinition = guessLoopDefinition(emptyMap())
         val functionInfo = parseAssemblyFunction(original)
@@ -58,8 +56,6 @@ class GuessLoopParseAssemblyTest : BasePlatformTestCase() {
     }
 
     fun testNoTFunctionPortsRoundTrips() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val original = guessLoopDefinition(emptyMap())
         val functionInfo = parseAssemblyFunction(original)
 
@@ -70,8 +66,6 @@ class GuessLoopParseAssemblyTest : BasePlatformTestCase() {
     }
 
     fun testRejectsAssemblyOfADifferentDefinition() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val original = guessLoopDefinition(mapOf("readGuess" to Show))
         val functionInfo = parseAssemblyFunction(original)
         val unrelatedDefinition = guessLoopDefinition(emptyMap()).copy(name = mutableStateOf("SomethingElse"))

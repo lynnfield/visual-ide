@@ -43,8 +43,6 @@ class ShowTest : BasePlatformTestCase() {
     private fun guessLoopAssemblyCode() = guessLoop().generateAssembly()
 
     fun testRecognizesGeneratedShowDefault() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val readGuessDefault = parameterDefaultValue(
             source = "package specimen\n\n${guessLoopAssemblyCode()}\n",
             fileName = "GuessLoopAssembly.kt",
@@ -57,8 +55,6 @@ class ShowTest : BasePlatformTestCase() {
     }
 
     fun testRejectsNonShowDefault() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
-
         val uiStateFlowDefault = parameterDefaultValue(
             source = "package specimen\n\n${guessLoopAssemblyCode()}\n",
             fileName = "GuessLoopAssembly2.kt",
