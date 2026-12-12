@@ -5,17 +5,12 @@ import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.Branch
 import com.genovich.visualide.actions.Passing
 import com.genovich.visualide.actions.Ref
-import com.genovich.visualide.actions.RepeatWhileActive
+import com.genovich.visualide.actions.ScopeCall
 import com.genovich.visualide.actions.Show
 import com.genovich.visualide.actions.Tuple
 import com.genovich.visualide.analysis.KotlinAnalysis
-import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.application.smartReadAction
-import com.intellij.openapi.module.Module
-import com.intellij.openapi.roots.ContentEntry
-import com.intellij.openapi.roots.ModifiableRootModel
 import com.intellij.testFramework.LightProjectDescriptor
-import com.intellij.testFramework.PsiTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import kotlinx.coroutines.runBlocking
 import org.assertj.core.api.Assertions.assertThat
@@ -31,7 +26,7 @@ import kotlin.uuid.ExperimentalUuidApi
  *     showResult: Action<Comparison, Unit>                  // T-function (Show)
  *     // ask → compare(secret to guess) → branch on Comparison, each case shows the result
  *
- * Body: `RepeatWhileActive(Passing[askGuess, Tuple(Ref(input), Ref(step1)), compare, Branch[...]])`.
+ * Body: `ScopeCall(whileActive, Passing[askGuess, Tuple(Ref(input), Ref(step1)), compare, Branch[...]])`.
  * [Ref] recovers the original `secret` (the loop's own `input`) after `askGuess` has already
  * consumed it and produced `step1` (`guess`) — named SSA `val`s (rung 5 / H6) are exactly what
  * makes this possible: `step1` stays in lexical scope for the rest of the `run { }` block, unlike
@@ -41,7 +36,7 @@ import kotlin.uuid.ExperimentalUuidApi
  * (`docs/implementation-plan.md`'s cross-cutting risks) deliberately, not accidentally — see
  * `docs/example-rung6.md`.
  *
- * Loop exit is out of scope: `repeatWhileActive` (rung 0's primitive) has no break/return
+ * Loop exit is out of scope: `whileActive` has no break/return
  * mechanism in the current node catalog — design.md §1.4's `updateLoop(initial){ step }` "Loop"
  * operator (state-threading, naturally exitable) is a different, unimplemented primitive. This
  * specimen demonstrates Tuple/Ref/Branch's *structural* round-trip, not literal "stop asking once
@@ -52,11 +47,12 @@ class GuessGameRoundTripTest : BasePlatformTestCase() {
 
     override fun getTestDataPath(): String = "src/test/testData"
 
-    override fun getProjectDescriptor(): LightProjectDescriptor = STDLIB_DESCRIPTOR
+    override fun getProjectDescriptor(): LightProjectDescriptor = ComponentsProjectDescriptor
 
     private fun guessGameDefinition() = ActionDefinition(
         name = "GuessGame",
-        body = RepeatWhileActive(
+        body = ScopeCall(
+            WHILE_ACTIVE,
             Passing(
                 listOf(
                     Action("askGuess"),
@@ -89,7 +85,7 @@ class GuessGameRoundTripTest : BasePlatformTestCase() {
         assertThat(code2).describedAs("generate ∘ parse ∘ generate must be a fixed point").isEqualTo(code1)
 
         // Structural sanity: the recovered body has the same shape (loop / passing / 4 steps).
-        val loop = reparsed.body.value as? RepeatWhileActive
+        val loop = reparsed.body.value as? ScopeCall
         val passing = loop?.body?.value as? Passing
         assertThat(passing).describedAs("loop body should be a passing pipeline").isNotNull()
         assertThat(passing!!.body).hasSize(4)
@@ -142,14 +138,4 @@ class GuessGameRoundTripTest : BasePlatformTestCase() {
         }
     }
 
-    companion object {
-        private val STDLIB_DESCRIPTOR = object : LightProjectDescriptor() {
-            override fun configureModule(module: Module, model: ModifiableRootModel, contentEntry: ContentEntry) {
-                val stdlibJar = checkNotNull(PathManager.getJarPathForClass(Unit::class.java)) {
-                    "could not locate kotlin-stdlib.jar on the runtime classpath"
-                }
-                PsiTestUtil.addLibrary(module, stdlibJar)
-            }
-        }
-    }
 }

@@ -14,8 +14,8 @@ import com.genovich.visualide.ui.RemoveButton
 
 /**
  * Tuple (design.md §2.5): `first to second` — a product of two values, both computed from the
- * *same* incoming value (a fan-out, not a chain — matches [RepeatWhileActive]/[RetryUntilResult]
- * already passing their own `input` down into a nested slot unchanged).
+ * *same* incoming value (a fan-out, not a chain — matches [ScopeCall]
+ * already passing its own `input` down into a nested slot unchanged).
  *
  * **Canonical form uses `.to(...)` dot-call syntax, not the infix `a to b` operator form.** The
  * engine's IR (`analysis.Expr`) only recognizes named dot-calls/qualified-calls

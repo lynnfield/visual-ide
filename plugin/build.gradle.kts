@@ -31,9 +31,19 @@ repositories {
     google()
 }
 
+// The real, published `com.genovich.components` jars the round-trip tests attach to their light
+// project as a *library* (never to the test JVM's classpath: they'd drag kotlinx-coroutines in next
+// to the IDE's own copy). The node palette is inferred from these signatures, so this is what keeps
+// the generator from drifting away from the library again.
+val componentsLibrary: Configuration by configurations.creating {
+    isTransitive = false
+}
+
 // Configure Gradle IntelliJ Plugin
 // Read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html
 dependencies {
+    componentsLibrary(libs.genovich.components.whileActive)
+
     testImplementation(libs.junit)
     testImplementation(libs.assertj.core)
 //    testImplementation(libs.opentest4j)
@@ -139,6 +149,14 @@ changelog {
 }
 
 tasks {
+    test {
+        val componentsJars: FileCollection = componentsLibrary
+        inputs.files(componentsJars).withPropertyName("componentsLibrary")
+        jvmArgumentProviders.add(CommandLineArgumentProvider {
+            listOf("-Dvisualide.componentsLibrary=${componentsJars.asPath}")
+        })
+    }
+
     publishPlugin {
         dependsOn(patchChangelog)
     }

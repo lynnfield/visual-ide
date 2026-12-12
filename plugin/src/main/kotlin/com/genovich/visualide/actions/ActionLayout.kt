@@ -46,8 +46,7 @@ interface ActionLayout : Iterable<ActionLayout> {
             runBlockingCancellable {
                 val parsers = listOf(
                     Action,
-                    RetryUntilResult,
-                    RepeatWhileActive,
+                    ScopeCall,
                     Passing,
                     TodoStub,
                     Ref,

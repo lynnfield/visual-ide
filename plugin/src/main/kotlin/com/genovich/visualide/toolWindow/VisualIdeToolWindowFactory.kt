@@ -2,6 +2,7 @@
 
 package com.genovich.visualide.toolWindow
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -9,8 +10,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import com.genovich.visualide.actions.ActionDefinition
+import com.genovich.visualide.actions.NodePalette
 import com.genovich.visualide.analysis.KotlinAnalysis
 import com.genovich.visualide.ui.App
+import com.genovich.visualide.ui.LocalNodePalette
 import com.intellij.openapi.application.smartReadAction
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -27,6 +30,7 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiFile
 import com.intellij.psi.PsiManager
 import com.intellij.psi.codeStyle.CodeStyleManager
+import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.util.messages.impl.subscribeAsFlow
 import kotlinx.coroutines.flow.map
 import org.jetbrains.jewel.bridge.addComposeTab
@@ -59,6 +63,7 @@ class VisualIdeToolWindowFactory : ToolWindowFactory, DumbAware {
 
             val actions = remember { mutableStateMapOf<Uuid, ActionDefinition>() }
             val currentActionId = remember(actions) { mutableStateOf(actions.keys.firstOrNull()) }
+            val palette = remember { mutableStateOf(NodePalette.Empty) }
 
             LaunchedEffect(currentFile) {
                 val definitions = smartReadAction(project) {
@@ -71,17 +76,26 @@ class VisualIdeToolWindowFactory : ToolWindowFactory, DumbAware {
                         .map { definition -> withRecoveredPortDefaults(definition, currentFile, project) }
                 }
 
+                // Node kinds come from whatever libraries the project has attached (design.md D9).
+                palette.value = smartReadAction(project) {
+                    NodePalette.of(
+                        KotlinAnalysis.discoverTopLevelFunctions(project, GlobalSearchScope.allScope(project))
+                    )
+                }
+
                 actions.clear()
                 definitions.forEach { actions[it.id] = it }
                 currentActionId.value = definitions.firstOrNull()?.id
             }
 
 
-            App(
-                actions = actions,
-                currentActionId = currentActionId,
-                onSave = { save(it, project) },
-            )
+            CompositionLocalProvider(LocalNodePalette provides palette.value) {
+                App(
+                    actions = actions,
+                    currentActionId = currentActionId,
+                    onSave = { save(it, project) },
+                )
+            }
         }
     }
 }

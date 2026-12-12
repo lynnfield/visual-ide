@@ -1,6 +1,23 @@
 package com.genovich.visualide.analysis
 
+import com.intellij.openapi.project.Project
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.psi.stubs.StubIndex
 import com.intellij.util.asSafely
+import org.jetbrains.kotlin.analysis.api.KaSession
+import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.resolution.singleFunctionCallOrNull
+import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolLocation
+import org.jetbrains.kotlin.analysis.api.types.KaClassType
+import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
+import org.jetbrains.kotlin.analysis.api.types.KaType
+import org.jetbrains.kotlin.analysis.api.types.KaTypeParameterType
+import org.jetbrains.kotlin.idea.stubindex.KotlinTopLevelFunctionFqnNameIndex
+import org.jetbrains.kotlin.lexer.KtTokens
+import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.idea.base.psi.kotlinFqName
 import org.jetbrains.kotlin.utils.addToStdlib.firstIsInstanceOrNull
 import org.jetbrains.kotlin.utils.findIsInstanceAnd
@@ -91,6 +108,7 @@ object KotlinAnalysis {
                 methodName = expression.methodName,
                 receiver = expression.receiver?.let { toExpr(it) },
                 arguments = expression.valueArguments.map { toExpr(it) },
+                signature = (expression.sourcePsi as? KtCallExpression)?.let { signatureOf(it) },
             )
 
             is ULambdaExpression -> Lambda(
@@ -161,6 +179,67 @@ object KotlinAnalysis {
             else -> ExprStmt(sourceText, toExpr(expression))
         }
     }
+
+    /**
+     * The resolved callee's declaration shape (design.md D9), via the Kotlin Analysis API rather
+     * than UAST: UAST only exposes the JVM view of a compiled library function (facade class name,
+     * `Function0` parameters, an appended `Continuation`, `Object` instead of `Nothing`), which
+     * loses exactly the Kotlin-level facts node recognition needs (`inline`, function types,
+     * `Nothing`). Null when the call doesn't resolve to a named Kotlin function.
+     */
+    private fun signatureOf(call: KtCallExpression): FunctionSignature? = analyze(call) {
+        val symbol = call.resolveToCall()?.singleFunctionCallOrNull()?.symbol as? KaNamedFunctionSymbol
+        symbol?.let { signatureOf(it) }
+    }
+
+    /**
+     * Every top-level Kotlin function declared in [scope] (sources and attached library binaries
+     * alike), as [FunctionSignature]s — the raw material for
+     * [com.genovich.visualide.actions.NodePalette]. Only `inline` single-parameter functions are
+     * analyzed (a cheap PSI pre-filter), since nothing else can be a library node kind yet.
+     */
+    fun discoverTopLevelFunctions(project: Project, scope: GlobalSearchScope): List<FunctionSignature> {
+        val index = KotlinTopLevelFunctionFqnNameIndex.Helper
+        return StubIndex.getInstance()
+            .getAllKeys(index.indexKey, project)
+            .asSequence()
+            .filterNot { it.startsWith(KOTLIN_STDLIB_PREFIX) }
+            .flatMap { fqName -> index[fqName, project, scope] }
+            .filter { it.hasModifier(KtTokens.INLINE_KEYWORD) && it.valueParameters.size == 1 }
+            .mapNotNull { function -> signatureOf(function) }
+            .distinct()
+            .toList()
+    }
+
+    private fun signatureOf(function: KtNamedFunction): FunctionSignature? = analyze(function) {
+        (function.symbol as? KaNamedFunctionSymbol)?.let { signatureOf(it) }
+    }
+
+    private fun KaSession.signatureOf(symbol: KaNamedFunctionSymbol): FunctionSignature? {
+        val fqName = symbol.callableId?.asSingleFqName()?.asString() ?: return null
+        return FunctionSignature(
+            fqName = fqName,
+            isInline = symbol.isInline,
+            isTopLevel = symbol.location == KaSymbolLocation.TOP_LEVEL,
+            isExtension = symbol.isExtension,
+            typeParameters = symbol.typeParameters.map { it.name.asString() },
+            valueParameters = symbol.valueParameters.map { parameter ->
+                FunctionSignature.Parameter(parameter.name.asString(), typeShapeOf(parameter.returnType))
+            },
+            returnType = typeShapeOf(symbol.returnType),
+        )
+    }
+
+    private fun KaSession.typeShapeOf(type: KaType): TypeShape = when {
+        type.isNothingType -> TypeShape.Nothing
+        type is KaTypeParameterType -> TypeShape.TypeParameter(type.name.asString())
+        type is KaFunctionType && !type.hasReceiver ->
+            TypeShape.Function(type.parameterTypes.size, typeShapeOf(type.returnType))
+        type is KaClassType -> TypeShape.Other(type.classId.asFqNameString())
+        else -> TypeShape.Other(type.toString())
+    }
+
+    private const val KOTLIN_STDLIB_PREFIX = "kotlin."
 
     /** `val name = …` as a single-variable [UDeclarationsExpression], if [expression] is one. */
     private fun localVariableOf(expression: UExpression?): ULocalVariable? =

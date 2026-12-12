@@ -3,7 +3,7 @@ package com.genovich.visualide
 import com.genovich.visualide.actions.Action
 import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.Passing
-import com.genovich.visualide.actions.RepeatWhileActive
+import com.genovich.visualide.actions.ScopeCall
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
 import kotlin.uuid.ExperimentalUuidApi
@@ -22,7 +22,8 @@ class GuessLoopGenerateTest {
     fun generatesLoopOverPipeline() {
         val definition = ActionDefinition(
             name = "GuessLoop",
-            body = RepeatWhileActive(
+            body = ScopeCall(
+            WHILE_ACTIVE,
                 Passing(listOf(Action("readGuess"), Action("checkGuess"))),
             ),
         )
@@ -41,7 +42,7 @@ class GuessLoopGenerateTest {
         assertThat(code)
             .describedAs("the loop's output type is Nothing")
             .contains(": com.genovich.components.Action<Input, Nothing>")
-        assertThat(code).describedAs("emits the loop").contains(RepeatWhileActive.REPEAT_WHILE_ACTIVE_FQN)
+        assertThat(code).describedAs("emits the loop").contains(WHILE_ACTIVE.fqName)
         assertThat(code).describedAs("binds a named step for readGuess").contains("val step1 = `readGuess`(input)")
         assertThat(code).describedAs("binds a named step for checkGuess").contains("val step2 = `checkGuess`(step1)")
     }
