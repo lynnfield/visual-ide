@@ -62,6 +62,11 @@ question — before grepping or reading files blind:
   `FunctionInfo` IR shape for top-level functions, `KotlinAnalysis.parseFunction`, and
   `ActionDefinition.parseAssembly` recover `portDefaults` from a parsed `<Name>Assembly.kt`.
 
+- **`docs/spike-headless-parse.md`** — M2 spike for the Claude plugin pivot: the engine running
+  outside IntelliJ on the standalone Kotlin Analysis API (`spikes/headless-parse/`, a standalone
+  Gradle build), classpath read from Gradle (JVM and Android), import tolerance, and the engine
+  couplings (`runBlockingCancellable` race, UAST facade FQNs) M2 has to remove.
+
 These example docs are progress logs for the rung ladder in `docs/design.md` §6 — see
 "Implementation status" below for what's done vs. still open. When a new rung is completed, add a
 matching `docs/example-rungN.md` following the same structure (what was added, expected generated
