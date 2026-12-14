@@ -112,7 +112,6 @@ class StateLoopTest : BasePlatformTestCase() {
     }
 
     private fun addFixtures() {
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
         myFixture.copyFileToProject("specimen/Comparison.kt", "specimen/Comparison.kt")
     }
 

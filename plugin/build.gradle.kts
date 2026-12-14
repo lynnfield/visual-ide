@@ -50,6 +50,8 @@ dependencies {
     componentsLibrary(libs.genovich.components.combine)
     // what components 0.2.0 itself depends on, so StateFlow/MutableStateFlow resolve in tests
     componentsLibrary(libs.genovich.components.coroutines)
+    // @Node/@Diagram, not published yet (see annotations/)
+    componentsLibrary(project(":annotations"))
 
     testImplementation(libs.junit)
     testImplementation(libs.assertj.core)

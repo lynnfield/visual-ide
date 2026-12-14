@@ -51,7 +51,6 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
 
     fun testGuessLoopRoundTrips() {
         // Make `com.genovich.components` resolvable for UAST (parsers match on resolved FqNames).
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
 
         // The diagram model for GuessLoop, built directly.
         val original = ActionDefinition(
@@ -86,7 +85,6 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
         // H2: typed generation must produce code that actually type-checks (no error highlights),
         // not merely parse. Rung 0's shared <Input, Output> would fail here (Output fed where Input
         // is expected); the threaded per-port types fix it.
-        myFixture.copyFileToProject("specimen/Components.kt", "com/genovich/components/Components.kt")
 
         val definition = ActionDefinition(
             name = "GuessLoop",
