@@ -1,6 +1,8 @@
 package com.genovich.visualide.standalone
 
 import com.genovich.visualide.actions.ActionLayout
+import com.genovich.visualide.graph.FlowGraph
+import com.genovich.visualide.graph.GraphJson
 import java.io.File
 import java.nio.file.Paths
 import kotlin.system.exitProcess
@@ -9,6 +11,9 @@ import kotlin.system.exitProcess
  * `visual-ide-engine <gradle project dir> [extra source root …]`: opens the project headless and
  * prints what the engine sees — each `Action` class's diagram shape, ports, T-functions and drift,
  * the compiler's errors, and the palette. A smoke test for M2; M3 puts an MCP server here.
+ *
+ * `visual-ide-engine --graph <gradle project dir> [extra source root …]` prints the graph JSON
+ * (`docs/graph-json.md`) instead: what the standalone viewer (`viewer/`) shows.
  */
 fun main(args: Array<String>) {
     val status = try {
@@ -22,11 +27,28 @@ fun main(args: Array<String>) {
     exitProcess(status)
 }
 
-private fun run(args: Array<String>) {
-    val projectDir = File(args.getOrNull(0) ?: error("usage: visual-ide-engine <gradle project dir> [extra source root …]"))
+private fun run(arguments: Array<String>) {
+    val graph = arguments.firstOrNull() == "--graph"
+    val args = if (graph) arguments.drop(1) else arguments.toList()
+    val projectDir = File(args.getOrNull(0) ?: error("usage: visual-ide-engine [--graph] <gradle project dir> [extra source root …]"))
     val extraSources = args.drop(1).map { Paths.get(it).toAbsolutePath() }
 
     StandaloneProject.openGradle(projectDir.canonicalFile, extraSources).use { project ->
+        if (graph) {
+            val root = projectDir.canonicalFile.toPath()
+            val flowGraph = FlowGraph(
+                definitions = project.definitions().map { (file, definition, bodyError) ->
+                    FlowGraph.definitionOf(
+                        definition,
+                        file = runCatching { root.relativize(Paths.get(file.virtualFile.path)).toString() }.getOrElse { file.name },
+                        error = bodyError?.let { describe(it, "").trimEnd() },
+                    )
+                },
+                palette = FlowGraph.paletteOf(project.palette()),
+            )
+            println(GraphJson.write(flowGraph))
+            return@use
+        }
         println("== ${project.files.size} Kotlin files")
         project.files.forEach { file ->
             val errors = project.compilerErrors(file)
