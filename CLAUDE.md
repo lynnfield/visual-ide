@@ -68,6 +68,8 @@ question — before grepping or reading files blind:
   coordinate-free compound graph with structural node ids, what every non-IDE renderer reads.
 - **`docs/viewer.md`** — the standalone HTML flow viewer (`viewer/`): what it shows, the five ways a
   graph gets in (embedded, MCP Apps, postMessage, JS, file), how it reaches Claude, editing deferred.
+- **`docs/claude-plugin.md`** — M3, the Claude plugin v0 (`claude-plugin/`): the `functions-based` skill,
+  the edit hook, the MCP server's tools, the engine launcher and release, line-anchored checks.
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 
@@ -101,6 +103,13 @@ This is a Kotlin Multiplatform Gradle project; the modules with real work in the
   `StandaloneProject` (definitions, palette, compiler errors) and the `visual-ide-engine` CLI. What
   the Claude plugin (M3) runs. `cd engine-standalone && ./gradlew test`. Changes to the IR or a node
   must keep both adapters' tests green.
+- **`claude-plugin/`** — the product (M3): a Claude Code plugin with the `functions-based` skill, a
+  `PostToolUse` hook (`scripts/check-edit`) and an MCP server (`.mcp.json` → `scripts/engine mcp`),
+  both running `engine-standalone/`'s `visual-ide-engine`, which `scripts/engine` downloads from the
+  `engine-v<version>` release (pinned in `scripts/engine-version`, kept equal to
+  `engine-standalone/build.gradle.kts`'s `version`) or finds built in the checkout. The repo root's
+  `.claude-plugin/marketplace.json` makes the repo its marketplace. CI runs the hook on the demo and
+  `claude plugin validate --strict`. See `docs/claude-plugin.md`.
 - **`viewer/`** — `visual-ide-viewer.html`, one self-contained page (no network, no libraries) that
   draws the engine's graph JSON; `embed.mjs` bakes a graph into it; `examples/` holds GuessGame's
   real graph (`visual-ide-engine --graph`), which CI regenerates and diffs. Foundation of M4's

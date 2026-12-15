@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# PostToolUse on Write|Edit|MultiEdit: after Claude edits a Kotlin file in a project that uses
+# com.genovich.components, run the engine's check on that project. Problems (compiler errors in
+# functions-based files, Action bodies outside the shape) go back to Claude: exit 2 + stderr.
+# Anything else stays silent; an engine failure is shown to the user and never blocks Claude.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+input="$(cat)"
+
+# tool_input.file_path, without needing jq.
+file="$(printf '%s' "$input" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed 's/.*:[[:space:]]*"\(.*\)"$/\1/')"
+[[ "$file" == *.kt ]] || exit 0
+[[ -f "$file" ]] || exit 0
+
+# The Gradle project the file belongs to: nearest directory up with a settings file, else a build file.
+root=""
+dir="$(cd "$(dirname "$file")" && pwd)"
+while [[ "$dir" != "/" && -n "$dir" ]]; do
+  if [[ -f "$dir/settings.gradle.kts" || -f "$dir/settings.gradle" ]]; then root="$dir"; break; fi
+  [[ -z "$root" && ( -f "$dir/build.gradle.kts" || -f "$dir/build.gradle" ) ]] && candidate="${candidate:-$dir}"
+  dir="$(dirname "$dir")"
+done
+root="${root:-${candidate:-}}"
+[[ -n "$root" ]] || exit 0
+
+# Only functions-based projects: something in it uses com.genovich.components.
+grep -rqs --include='*.kt' --exclude-dir=build --exclude-dir=.gradle --exclude-dir=.git \
+  'com\.genovich\.components' "$root" || exit 0
+
+errors="$(mktemp "${TMPDIR:-/tmp}/visual-ide-check.XXXXXX")"
+trap 'rm -f "$errors"' EXIT
+report="$("$here/engine" check --focus "$file" "$root" 2>"$errors")"
+status=$?
+case "$status" in
+  0) exit 0 ;;
+  3)
+    {
+      printf 'Visual IDE check after editing %s:\n%s\n' "${file#"$root"/}" "$report"
+      printf 'Fix these so the flow diagram reads the code as written (shape rules: the functions-based skill).\n'
+    } >&2
+    exit 2 ;;
+  *)
+    printf 'visual-ide: the engine failed (exit %s); edit not checked.\n' "$status" >&2
+    grep -v '^Picked up' "$errors" | tail -n 5 >&2
+    exit 1 ;;
+esac

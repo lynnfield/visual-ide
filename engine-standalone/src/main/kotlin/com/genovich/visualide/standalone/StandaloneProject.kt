@@ -49,6 +49,8 @@ class StandaloneProject private constructor(
         val definition: ActionDefinition,
         /** Why the `invoke` body didn't parse; null when it did (or there's no body). */
         val bodyError: Throwable?,
+        /** The class itself, for anchoring problems to lines ([Checker]). */
+        val declaration: KtClassOrObject,
     )
 
     /** Every class extending `com.genovich.components.Action`, parsed (design.md §2.7's grammar). */
@@ -66,7 +68,7 @@ class StandaloneProject private constructor(
                     .firstNotNullOfOrNull { assembly ->
                         ActionDefinition.parseAssembly(StandaloneKotlinAnalysis.parseFunction(assembly), parsed)
                     }
-                Definition(file, withPorts ?: parsed, bodyError)
+                Definition(file, withPorts ?: parsed, bodyError, ktClass)
             }
         }
     }
@@ -78,10 +80,24 @@ class StandaloneProject private constructor(
     }
 
     /** The compiler's errors in [file], one line each: what `check` reports when an edit doesn't type-check. */
-    fun compilerErrors(file: KtFile): List<String> = analyze(file) {
+    fun compilerErrors(file: KtFile): List<String> =
+        compilerDiagnostics(file).map { "${it.factoryName}: ${it.message}" }
+
+    /** One compiler error, anchored at its first text range. */
+    data class Diagnostic(val factoryName: String, val message: String, val offset: Int)
+
+    /** The compiler's errors in [file], with where they start. */
+    fun compilerDiagnostics(file: KtFile): List<Diagnostic> = analyze(file) {
         file.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS)
             .filter { it.severity == KaSeverity.ERROR }
-            .map { "${it.factoryName}: ${it.defaultMessage.lineSequence().first()}" }
+            .map { diagnostic ->
+                Diagnostic(
+                    factoryName = diagnostic.factoryName,
+                    message = diagnostic.defaultMessage.lineSequence().first(),
+                    offset = diagnostic.textRanges.firstOrNull()?.startOffset ?: diagnostic.psi.textOffset,
+                )
+            }
+            .sortedBy { it.offset }
     }
 
     override fun close() = Disposer.dispose(disposable)
@@ -128,10 +144,12 @@ class StandaloneProject private constructor(
         }
 
         /** Opens a Gradle project: its classpath, source roots and JVM target come from Gradle. */
-        fun openGradle(projectDir: File, extraSourceRoots: List<Path> = emptyList()): StandaloneProject {
-            val gradle = GradleClasspath.read(projectDir)
-            return open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget)
-        }
+        fun openGradle(projectDir: File, extraSourceRoots: List<Path> = emptyList()): StandaloneProject =
+            open(GradleClasspath.read(projectDir), extraSourceRoots)
+
+        /** Opens a project whose Gradle model was already read (and maybe cached: [ClasspathCache]). */
+        fun open(gradle: GradleClasspath, extraSourceRoots: List<Path> = emptyList()): StandaloneProject =
+            open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget)
 
         /** Packages holding classes in the [classpath] jars: the headless stand-in for IntelliJ's stub index. */
         private fun packagesOf(classpath: List<Path>): Set<String> = classpath

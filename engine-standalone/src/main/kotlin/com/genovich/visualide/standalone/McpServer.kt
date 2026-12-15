@@ -1,0 +1,344 @@
+package com.genovich.visualide.standalone
+
+import com.genovich.visualide.actions.Show
+import com.genovich.visualide.graph.FlowGraph
+import com.genovich.visualide.graph.GraphJson
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.io.BufferedReader
+import java.io.File
+import java.io.PrintStream
+import java.nio.file.Path
+import java.nio.file.Paths
+
+/**
+ * The plugin's local MCP server (M3): JSON-RPC 2.0 over stdio, one message per line, tools only.
+ * Every call opens a fresh analysis session on the project, so it always sees the files as they are
+ * now (a session snapshots them when it opens); the Gradle classpath, the slow part, comes from
+ * [ClasspathCache]. Calls are handled one at a time on the calling thread.
+ *
+ * [output] must be the real stdout: [run] is called after `System.out` was pointed at stderr, so
+ * nothing the Analysis API prints can corrupt the protocol stream.
+ */
+class McpServer(
+    private val input: BufferedReader,
+    private val output: PrintStream,
+    private val defaultDirectory: Path,
+    /** Opens the Gradle project rooted at a directory; per call, so it sees the files as they are. */
+    private val openProject: (File) -> StandaloneProject = { root -> StandaloneProject.open(ClasspathCache.default().read(root)) },
+) {
+    private val json = Json { prettyPrint = false }
+
+    fun run() {
+        while (true) {
+            val line = input.readLine() ?: return
+            if (line.isBlank()) continue
+            val message = runCatching { json.parseToJsonElement(line).jsonObject }.getOrElse {
+                send(error(JsonNull, -32700, "parse error: ${it.message}"))
+                continue
+            }
+            handle(message)?.let(::send)
+        }
+    }
+
+    private fun send(message: JsonObject) {
+        output.println(json.encodeToString(JsonObject.serializer(), message))
+        output.flush()
+    }
+
+    internal fun handle(message: JsonObject): JsonObject? {
+        val id = message["id"]
+        val method = message["method"]?.jsonPrimitive?.contentOrNull
+        if (id == null) return null // a notification (initialized, cancelled): nothing to answer
+        val params = message["params"] as? JsonObject ?: JsonObject(emptyMap())
+        return when (method) {
+            "initialize" -> result(id, buildJsonObject {
+                val requested = params["protocolVersion"]?.jsonPrimitive?.contentOrNull
+                put("protocolVersion", requested?.takeIf { it in SUPPORTED_PROTOCOLS } ?: SUPPORTED_PROTOCOLS.first())
+                putJsonObject("capabilities") { putJsonObject("tools") { put("listChanged", false) } }
+                putJsonObject("serverInfo") {
+                    put("name", "visual-ide")
+                    put("version", VERSION)
+                }
+                put("instructions", INSTRUCTIONS)
+            })
+
+            "ping" -> result(id, JsonObject(emptyMap()))
+            "tools/list" -> result(id, buildJsonObject { put("tools", JsonArray(tools.map { it.descriptor() })) })
+            "tools/call" -> {
+                val name = params["name"]?.jsonPrimitive?.contentOrNull
+                val tool = tools.firstOrNull { it.name == name }
+                    ?: return error(id, -32602, "unknown tool: $name")
+                val arguments = params["arguments"] as? JsonObject ?: JsonObject(emptyMap())
+                result(id, runCatching { tool.call(arguments) }.getOrElse { failure ->
+                    toolResult(describeFailure(failure), isError = true)
+                })
+            }
+
+            else -> error(id, -32601, "method not found: $method")
+        }
+    }
+
+    // ---- Tools ----
+
+    private class Tool(
+        val name: String,
+        val description: String,
+        val properties: JsonObject,
+        val required: List<String> = emptyList(),
+        val call: (JsonObject) -> JsonObject,
+    ) {
+        fun descriptor() = buildJsonObject {
+            put("name", name)
+            put("description", description)
+            putJsonObject("inputSchema") {
+                put("type", "object")
+                put("properties", properties)
+                if (required.isNotEmpty()) putJsonArray("required") { required.forEach { add(JsonPrimitive(it)) } }
+            }
+        }
+    }
+
+    private val pathProperty = "path" to buildJsonObject {
+        put("type", "string")
+        put("description", "A file or directory inside the Gradle project (absolute, or relative to the session's project directory). Defaults to the project directory.")
+    }
+
+    private val tools = listOf(
+        Tool(
+            name = "check",
+            description = "Check the functions-based code of a Gradle project: compiler errors in every file that uses com.genovich.components, and every Action class whose invoke body doesn't match the shape the diagram engine reads, each with file:line:column and a hint. Run it after editing an Action class; the edit hook runs the same check.",
+            properties = props(pathProperty),
+        ) { arguments ->
+            withProject(arguments) { root, project ->
+                val report = Checker.check(project, root, focus = pathArgument(arguments))
+                toolResult(report.format(), isError = false, structured = buildJsonObject {
+                    put("ok", report.ok)
+                    putJsonArray("problems") {
+                        report.problems.forEach { problem ->
+                            add(buildJsonObject {
+                                put("file", root.relativizeOrSelf(problem.path))
+                                put("line", problem.line)
+                                put("column", problem.column)
+                                put("kind", problem.kind.name.lowercase())
+                                put("message", problem.message)
+                                if (problem.details.isNotEmpty()) putJsonArray("details") { problem.details.forEach { add(JsonPrimitive(it)) } }
+                            })
+                        }
+                    }
+                })
+            }
+        },
+        Tool(
+            name = "parse",
+            description = "Show what the diagram engine reads from each Action class: its ports (dependencies) with their inferred Action<In, Out> types, which ports are T-functions (UI boundaries, from <Name>Assembly.kt), drift, and the body as a node outline (StateLoop, Passing, Action, Branch, ...). Use it to confirm a class reads the way you meant.",
+            properties = props(pathProperty, "class" to stringProperty("Only this Action class (simple name).")),
+        ) { arguments ->
+            withProject(arguments) { root, project ->
+                val only = arguments.string("class")
+                val summaries = Checker.check(project, root).definitions.filter { only == null || it.name == only }
+                if (summaries.isEmpty()) return@withProject toolResult("No Action class${only?.let { " named $it" } ?: ""} found under $root.", isError = only != null)
+                toolResult(summaries.joinToString("\n\n") { summary ->
+                    buildString {
+                        append("class ${summary.name} (${root.relativizeOrSelf(summary.path)}:${summary.line})")
+                        append(if (summary.parsed) "" else "  DOES NOT PARSE: run `check` for where and why")
+                        if (summary.drifted) append("\n  drifted: edited since generated (its @Diagram checksum no longer matches)")
+                        summary.ports.forEach { (port, types) ->
+                            append("\n  port ${port}: Action<${types.first}, ${types.second}>")
+                            if (port in summary.tFunctions) append("  [T-function]")
+                        }
+                        summary.outline?.let { append("\n  body:\n").append(it.prependIndent("    ")) }
+                    }
+                }, isError = false)
+            }
+        },
+        Tool(
+            name = "palette",
+            description = "List the node kinds the project's libraries offer, inferred from their signatures (e.g. com.genovich.components.whileActive, updateLoopUntil): what an Action body may use besides run { }, a.to(b), when and port calls.",
+            properties = props(pathProperty),
+        ) { arguments ->
+            withProject(arguments) { _, project ->
+                val palette = project.palette()
+                val lines = palette.scopeKinds.map { "scope ${it.fqName} { … }: ${if (it.returns == com.genovich.visualide.actions.ScopeKind.Returns.BlockResult) "returns the block's result" else "never returns (loops until cancelled)"}" } +
+                    palette.loopKinds.map { "loop  ${it.fqName}(initial) { state -> … }: end each step with ${it.again.fqName}(nextState) to loop again or ${it.exit.fqName}(result) to exit" }
+                toolResult(lines.ifEmpty { listOf("No library node kinds on this project's classpath.") }.joinToString("\n"), isError = false)
+            }
+        },
+        Tool(
+            name = "generate",
+            description = "Generate the canonical code for an Action class from its parsed body: the class itself (fully qualified, structural type parameters), its <Name>Assembly function (wiring; T-function ports default to Show(uiStateFlow.<port>Flow)) and its <Name>UiStateFlow projection. With write=true, writes <Name>Assembly.kt and <Name>UiStateFlow.kt next to the class (never the class file itself). Types are structural (Input, T1..Tn) until real port types land, so the assembly matches classes declared with type parameters in that form.",
+            properties = props(
+                pathProperty,
+                "class" to stringProperty("The Action class (simple name)."),
+                "t_functions" to buildJsonObject {
+                    put("type", "array")
+                    putJsonObject("items") { put("type", "string") }
+                    put("description", "Port names that are T-functions (UI boundaries). Defaults to the ones the existing <Name>Assembly.kt marks.")
+                },
+                "write" to buildJsonObject {
+                    put("type", "boolean")
+                    put("description", "Write <Name>Assembly.kt and <Name>UiStateFlow.kt next to the class. Default false.")
+                },
+            ),
+            required = listOf("class"),
+        ) { arguments ->
+            withProject(arguments) { _, project ->
+                val name = arguments.string("class")!!
+                val found = project.definitions().firstOrNull { it.definition.name == name }
+                    ?: return@withProject toolResult("No Action class named $name.", isError = true)
+                if (found.bodyError != null || found.definition.body == null) {
+                    return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
+                }
+                val tFunctions = (arguments["t_functions"] as? JsonArray)?.map { it.jsonPrimitive.content }
+                val ports = found.definition.signature().ports.keys
+                tFunctions?.filterNot { it in ports }?.takeIf { it.isNotEmpty() }?.let {
+                    return@withProject toolResult("Not ports of $name: ${it.joinToString()}. Ports: ${ports.joinToString()}.", isError = true)
+                }
+                val definition = tFunctions?.let { names -> found.definition.copy(portDefaults = names.associateWith { Show }) } ?: found.definition
+                val packageName = found.file.packageFqName.asString()
+                val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
+                val files = buildMap {
+                    put("$name.kt", header + definition.generate().withFinalNewline())
+                    put("$name${com.genovich.visualide.actions.ActionDefinition.ASSEMBLY_SUFFIX}.kt", header + definition.generateAssembly().withFinalNewline())
+                    definition.generateUiStateFlow()?.let { put("$name${com.genovich.visualide.actions.ActionDefinition.UI_STATE_FLOW_SUFFIX}.kt", header + it.withFinalNewline()) }
+                }
+                val written = if (arguments.boolean("write") == true) {
+                    val directory = File(found.file.virtualFilePath).parentFile
+                    files.filterKeys { it != "$name.kt" }.map { (fileName, code) -> File(directory, fileName).apply { writeText(code) }.path }
+                } else {
+                    emptyList()
+                }
+                toolResult(buildString {
+                    if (written.isNotEmpty()) append("Wrote:\n").append(written.joinToString("\n") { "  $it" }).append("\n\n")
+                    files.forEach { (fileName, code) -> append("// ---- $fileName\n").append(code).append('\n') }
+                }.trimEnd(), isError = false)
+            }
+        },
+        Tool(
+            name = "graph",
+            description = "The project's flow graph as visual-ide.graph v1 JSON (docs/graph-json.md): every Action class as a compound graph of nodes and flow/value edges, ports and T-functions marked, plus the palette.",
+            properties = props(pathProperty),
+        ) { arguments ->
+            withProject(arguments) { root, project -> toolResult(GraphJson.write(flowGraphOf(root, project)), isError = false) }
+        },
+        Tool(
+            name = "show_flow",
+            description = "Draw the project's Action classes as a flow diagram: writes a self-contained HTML viewer (no network) with the graph embedded to <project>/build/visual-ide/flow.html and returns its path, for the user to open in a browser. T-functions (where the program waits on the UI or the outside world) are marked.",
+            properties = props(pathProperty),
+        ) { arguments ->
+            withProject(arguments) { root, project ->
+                val graph = flowGraphOf(root, project)
+                val file = root.resolve("build/visual-ide/flow.html").toFile()
+                file.parentFile.mkdirs()
+                file.writeText(Viewer.embed(graph))
+                toolResult(
+                    "Wrote ${file.path} (${graph.definitions.size} Action ${if (graph.definitions.size == 1) "class" else "classes"}: ${graph.definitions.joinToString { it.name }}). Open it in a browser: file://${file.path}",
+                    isError = false,
+                )
+            }
+        },
+    )
+
+    private fun flowGraphOf(root: Path, project: StandaloneProject) = FlowGraph(
+        definitions = project.definitions().map { (file, definition, bodyError) ->
+            FlowGraph.definitionOf(
+                definition,
+                file = root.relativizeOrSelf(Paths.get(file.virtualFilePath)),
+                error = bodyError?.let { "doesn't match the shape; run check for where and why" },
+            )
+        },
+        palette = FlowGraph.paletteOf(project.palette()),
+    )
+
+    // ---- Plumbing ----
+
+    private fun pathArgument(arguments: JsonObject): Path? =
+        arguments.string("path")?.let { defaultDirectory.resolve(it).toAbsolutePath().normalize() }
+
+    private fun withProject(arguments: JsonObject, block: (Path, StandaloneProject) -> JsonObject): JsonObject {
+        val target = pathArgument(arguments) ?: defaultDirectory
+        val root = GradleRoot.of(target)
+            ?: return toolResult("No Gradle project at or above $target (no settings.gradle(.kts) or build.gradle(.kts)).", isError = true)
+        return openProject(root).use { project -> block(root.toPath(), project) }
+    }
+
+    private fun toolResult(text: String, isError: Boolean, structured: JsonObject? = null) = buildJsonObject {
+        putJsonArray("content") { add(buildJsonObject { put("type", "text"); put("text", text) }) }
+        structured?.let { put("structuredContent", it) }
+        put("isError", isError)
+    }
+
+    private fun result(id: JsonElement, result: JsonObject) = buildJsonObject {
+        put("jsonrpc", "2.0")
+        put("id", id)
+        put("result", result)
+    }
+
+    private fun error(id: JsonElement, code: Int, message: String) = buildJsonObject {
+        put("jsonrpc", "2.0")
+        put("id", id)
+        putJsonObject("error") {
+            put("code", code)
+            put("message", message)
+        }
+    }
+
+    private fun describeFailure(t: Throwable): String =
+        generateSequence(t) { it.cause }.mapNotNull { it.message?.lineSequence()?.firstOrNull() }.distinct().take(4)
+            .joinToString("\n  caused by: ").ifEmpty { t::class.qualifiedName.orEmpty() }
+
+    companion object {
+        val SUPPORTED_PROTOCOLS = listOf("2025-06-18", "2025-03-26", "2024-11-05")
+
+        private val INSTRUCTIONS = """
+            Visual IDE reads functions-based Kotlin (com.genovich.components Action classes) as flow diagrams.
+            After editing an Action class run `check`; `parse` shows how the engine reads a class; `generate`
+            writes its <Name>Assembly.kt and <Name>UiStateFlow.kt; `show_flow` draws the flow for the user.
+            The shape rules are in the functions-based skill.
+        """.trimIndent()
+
+        private fun props(vararg properties: Pair<String, JsonObject>) = JsonObject(properties.toMap())
+
+        private fun stringProperty(description: String) = buildJsonObject {
+            put("type", "string")
+            put("description", description)
+        }
+
+        private fun JsonObject.string(key: String) = (this[key] as? JsonPrimitive)?.contentOrNull
+        private fun JsonObject.boolean(key: String) = (this[key] as? JsonPrimitive)?.booleanOrNull
+
+        private fun String.withFinalNewline() = if (endsWith("\n")) this else "$this\n"
+
+        private fun Path.relativizeOrSelf(path: Path): String =
+            if (path.startsWith(this)) relativize(path).toString() else path.toString()
+    }
+}
+
+/** The standalone viewer (`viewer/visual-ide-viewer.html`, bundled as a resource) with a graph baked in, as `viewer/embed.mjs` does. */
+object Viewer {
+    private const val SLOT = """<script type="application/json" id="visual-ide-graph"></script>"""
+
+    fun embed(graph: FlowGraph): String {
+        val viewer = checkNotNull(Viewer::class.java.getResource("/visual-ide-viewer.html")) { "viewer not bundled" }.readText()
+        check(SLOT in viewer) { "viewer has no empty graph slot" }
+        // Escaping `<` keeps a `</script>` inside the code strings from closing the element early.
+        val json = GraphJson.write(graph).replace("<", "\\u003c")
+        return viewer
+            .replace(SLOT, """<script type="application/json" id="visual-ide-graph">$json</script>""")
+            .replace("<title>Visual IDE flow viewer</title>", "<title>${graph.definitions.joinToString { it.name }} · Visual IDE</title>")
+    }
+}

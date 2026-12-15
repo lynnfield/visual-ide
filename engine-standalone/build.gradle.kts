@@ -11,6 +11,10 @@ plugins {
     application
 }
 
+// The engine release the Claude plugin downloads (claude-plugin/scripts/engine-version): bump both
+// together, then tag `engine-v<version>` to publish it (.github/workflows/engine-release.yml).
+version = "0.1.0"
+
 kotlin {
     jvmToolchain(21)
 }
@@ -30,6 +34,8 @@ val componentsVersion = "0.2.0"
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-analysis-api:2.5.0")
+    // JSON for the MCP server's protocol (the runtime only: no serialization plugin needed).
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
 
     componentsLibrary("com.genovich.components:action-jvm:$componentsVersion")
     componentsLibrary("com.genovich.components:uistate-jvm:$componentsVersion")
@@ -47,6 +53,23 @@ dependencies {
 application {
     mainClass.set("com.genovich.visualide.standalone.MainKt")
     applicationName = "visual-ide-engine"
+    // The hook's report reaches Claude through stdout: UTF-8 whatever the machine's locale.
+    applicationDefaultJvmArgs = listOf("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8")
+}
+
+tasks.jar {
+    manifest { attributes("Implementation-Version" to project.version) }
+}
+
+// show_flow embeds the graph into the standalone viewer: ship the page inside the engine.
+tasks.processResources {
+    from("../viewer/visual-ide-viewer.html")
+}
+
+// The release asset the plugin's launcher downloads: a .tar.gz unpacks with stock tools everywhere.
+tasks.distTar {
+    compression = Compression.GZIP
+    archiveExtension.set("tar.gz")
 }
 
 tasks.test {

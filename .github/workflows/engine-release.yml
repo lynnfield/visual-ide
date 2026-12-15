@@ -1,0 +1,59 @@
+name: Engine release
+
+# Publishes the headless engine the Claude plugin downloads on first use
+# (claude-plugin/scripts/engine): push a tag `engine-v<version>` matching
+# engine-standalone/build.gradle.kts's `version` and claude-plugin/scripts/engine-version.
+on:
+  push:
+    tags: [ 'engine-v*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. engine-v0.1.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Check the versions agree
+        run: |
+          version="${TAG#engine-v}"
+          grep -q "^version = \"$version\"" engine-standalone/build.gradle.kts
+          test "$(tr -d '[:space:]' < claude-plugin/scripts/engine-version)" = "$version"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test and package the engine
+        working-directory: engine-standalone
+        run: ./gradlew test distTar --console=plain
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd engine-standalone/build/distributions
+          asset="visual-ide-engine-$VERSION.tar.gz"
+          sha256sum "$asset" > "$asset.sha256"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$asset" "$asset.sha256" --clobber
+          else
+            gh release create "$TAG" "$asset" "$asset.sha256" --title "Visual IDE engine $VERSION" \
+              --notes "The headless engine the Claude plugin downloads on first use. Needs Java 21+."
+          fi

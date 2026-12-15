@@ -1,0 +1,187 @@
+package com.genovich.visualide.standalone
+
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.AfterClass
+import org.junit.BeforeClass
+import org.junit.ClassRule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * The edit hook's check (M3): GuessGame as generated is clean; GuessGame as an agent writes it
+ * freely gets a line-anchored problem per grammar point; and code that parses but would mean
+ * something else (infix `to`, a step reading a value other than the previous one) is flagged.
+ */
+class CheckerTest {
+
+    companion object {
+        @ClassRule
+        @JvmField
+        val temporary = TemporaryFolder()
+
+        private lateinit var project: StandaloneProject
+        private lateinit var report: Checker.Report
+        private lateinit var specimens: File
+
+        /** GuessGame written freely: the seven points of docs/spike-headless-parse.md. */
+        private val agentNatural = """
+            package specimen
+
+            import com.genovich.components.Action
+            import com.genovich.components.OneOf
+            import com.genovich.components.updateLoopUntil
+
+            class AgentNatural<Input, T1, T3>(
+                val askGuess: Action<Input, T1>,
+                val compare: Action<Pair<Input, T1>, Comparison>,
+                val showResult: Action<Comparison, T3>,
+            ) : Action<Input, T3>() {
+                override suspend operator fun invoke(input: Input): T3 =
+                    updateLoopUntil(input) { secret ->
+                        val guess = askGuess(secret)
+                        val comparison = compare(secret to guess)
+                        val shown = showResult(comparison)
+                        when (comparison) {
+                            TooLow, TooHigh -> OneOf.First(secret)
+                            Correct -> OneOf.Second(shown)
+                        }
+                    }
+            }
+        """.trimIndent()
+
+        /** Canonical but for one infix `to`: it used to parse, as `Ref("to")`. */
+        private val infixTo = """
+            package specimen
+
+            import com.genovich.components.Action
+            import com.genovich.components.OneOf
+            import com.genovich.components.updateLoopUntil
+
+            class InfixTo<Input, T1, T2, T3>(
+                val askGuess: Action<Input, T1>,
+                val compare: Action<Pair<Input, T1>, T2>,
+                val showResult: Action<T2, T3>,
+            ) : Action<Input, T3>() {
+                override suspend operator fun invoke(input: Input): T3 =
+                    updateLoopUntil(input) { state ->
+                        run {
+                            val step1 = askGuess(state)
+                            val step2 = state to step1
+                            val step3 = compare(step2)
+                            val step4 = showResult(step3)
+                            val step5 = OneOf.Second(step4)
+                            step5
+                        }
+                    }
+            }
+        """.trimIndent()
+
+        /** Parses, but `compare` would read `step2` on the diagram, not `step1`. */
+        private val skippedInput = """
+            package specimen
+
+            import com.genovich.components.Action
+            import com.genovich.components.OneOf
+            import com.genovich.components.updateLoopUntil
+
+            class SkippedInput<Input, T1, T2, T3>(
+                val askGuess: Action<Input, T1>,
+                val compare: Action<T1, T2>,
+                val showResult: Action<T2, T3>,
+            ) : Action<Input, T3>() {
+                override suspend operator fun invoke(input: Input): T3 =
+                    updateLoopUntil(input) { state ->
+                        run {
+                            val step1 = askGuess(state)
+                            val step2 = state
+                            val step3 = compare(step1)
+                            val step4 = showResult(step3)
+                            val step5 = OneOf.Second(step4)
+                            step5
+                        }
+                    }
+            }
+        """.trimIndent()
+
+        @BeforeClass
+        @JvmStatic
+        fun open() {
+            specimens = temporary.newFolder("specimens")
+            File(specimens, "AgentNatural.kt").writeText(agentNatural)
+            File(specimens, "InfixTo.kt").writeText(infixTo)
+            File(specimens, "SkippedInput.kt").writeText(skippedInput)
+            val repoRoot = GuessGameHeadlessTest.repoRoot
+            project = StandaloneProject.open(
+                sourceRoots = listOf(
+                    File(repoRoot, "demo/GuessGameDemo/src/main/kotlin"),
+                    File(repoRoot, "annotations/src/main/kotlin"),
+                    specimens,
+                ).map(File::toPath),
+                classpath = GuessGameHeadlessTest.componentsLibrary(),
+                jvmTarget = "21",
+            )
+            report = Checker.check(project, repoRoot.toPath())
+        }
+
+        @AfterClass
+        @JvmStatic
+        fun close() = project.close()
+
+        private fun problemsIn(name: String) =
+            report.problems.filter { it.path.fileName.toString() == name }.map { "${it.line}:${it.column} ${it.message}" }
+    }
+
+    @Test
+    fun `GuessGame as generated has no problems`() {
+        val demo = report.problems.filter { "GuessGameDemo" in it.path.toString() }
+        assertThat(demo).isEmpty()
+        val guessGame = report.definitions.single { it.name == "GuessGame" }
+        assertThat(guessGame.parsed).isTrue()
+        assertThat(guessGame.tFunctions).containsExactlyInAnyOrder("askGuess", "showResult")
+        assertThat(guessGame.outline).startsWith("body: StateLoop updateLoopUntil\n  step: Passing")
+    }
+
+    @Test
+    fun `specimens compile, so every problem is a shape problem`() {
+        assertThat(report.problems.filter { it.kind == Checker.Kind.COMPILER }).isEmpty()
+    }
+
+    @Test
+    fun `freely written GuessGame gets one anchored hint per grammar point`() {
+        assertThat(problemsIn("AgentNatural.kt")).containsExactly(
+            "13:9 AgentNatural.invoke doesn't match the functions-based shape at `updateLoopUntil(input) { secret ->`: no node parser accepts it.",
+            "13:32 name the loop step's parameter `state` (`{ state -> ... }`), not `secret`.",
+            "13:32 a lambda body is one expression: wrap these steps in `run { val step1 = ...; ...; stepN }`.",
+            "15:38 write the pair as a dot call, `secret.to(guess)`, not infix `to`.",
+            "17:13 bind the subject: `when (val branch = comparison) {`.",
+            "18:17 one `is Case ->` check per arm (one sealed case each), not `TooLow, TooHigh`.",
+            "19:17 one `is Case ->` check per arm (one sealed case each), not `Correct`.",
+        )
+    }
+
+    @Test
+    fun `infix to no longer parses as a reference`() {
+        assertThat(report.definitions.single { it.name == "InfixTo" }.parsed).isFalse()
+        assertThat(problemsIn("InfixTo.kt")).contains(
+            "16:29 write the pair as a dot call, `state.to(step1)`, not infix `to`.",
+        )
+    }
+
+    @Test
+    fun `a step reading anything but the previous value is flagged`() {
+        assertThat(report.definitions.single { it.name == "SkippedInput" }.parsed).isTrue()
+        assertThat(problemsIn("SkippedInput.kt")).containsExactly(
+            "17:37 this step reads `step2` (the previous step's value), not `step1`: each step takes the value before it. " +
+                "To pass `step1`, re-read it as a step of its own just before this one (`val stepN = step1`).",
+        )
+    }
+
+    @Test
+    fun `the report reads as file, line, column, kind and message`() {
+        assertThat(report.format().lines().first()).isEqualTo("10 problems (0 compiler, 10 shape):")
+        assertThat(report.format())
+            .contains("\n${File(specimens, "AgentNatural.kt").path}:13:9: shape: AgentNatural.invoke doesn't match")
+            .doesNotContain("../")
+    }
+}

@@ -1,0 +1,37 @@
+# Visual IDE for Claude Code
+
+Write functions-based Kotlin with Claude and review it as a flow. Every logic step is an `Action`
+(a function), functions compose into bigger ones, and every interaction with the outside world is
+a T-function port. Visual IDE's engine reads that code as a diagram, so the plugin can check what
+Claude writes and draw what it does.
+
+## Install
+
+```
+/plugin marketplace add lynnfield/visual-ide
+/plugin install visual-ide@visual-ide
+```
+
+Needs Java 21 or newer (`JAVA_HOME` or `java` on `PATH`), and macOS or Linux (the scripts are bash).
+On first use the plugin downloads the engine (about 85 MB) into its data directory from the
+repository's `engine-v<version>` GitHub release.
+
+## What you get
+
+| Piece | What it does |
+|---|---|
+| Skill `functions-based` | Teaches Claude the shape the engine reads: ports, `run { }` steps, `a.to(b)`, `when (val branch = …)`, `updateLoopUntil`, T-functions, and the assembly and UI-state files around a class. |
+| Edit hook | After every `Write`/`Edit` of a `.kt` file in a project that uses `com.genovich.components`, checks the project and sends problems back to Claude with `file:line:column` and a hint. Silent when all is well. |
+| MCP server `visual-ide` | `check`, `parse` (how the engine reads each class), `palette` (node kinds from the classpath), `generate` (assembly and UI-state flow, written next to the class), `graph` (graph JSON), `show_flow` (writes `build/visual-ide/flow.html`, a self-contained viewer). |
+
+## Settings
+
+| Variable | Effect |
+|---|---|
+| `VISUAL_IDE_ENGINE_HOME` | Use this unpacked engine (`engine-standalone/build/install/visual-ide-engine`) instead of downloading one. |
+| `VISUAL_IDE_ENGINE_URL` | Download the engine from this base URL instead of the GitHub release. |
+| `VISUAL_IDE_CACHE` | Where the per-project Gradle classpath cache lives (default: the plugin's data directory). |
+
+Developing the plugin itself: build the engine once (`cd engine-standalone && ./gradlew installDist`)
+and start Claude Code with `claude --plugin-dir ./claude-plugin`; the scripts find the built engine
+in the checkout. See `docs/claude-plugin.md`.
