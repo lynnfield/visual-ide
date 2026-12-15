@@ -67,7 +67,7 @@ added without a new model:
   plugin tool), and the engine would apply them to the code and send back a new graph. The page never
   owns state that the code doesn't.
 
-Whether to build that is Vladimir's call (asked in the thread on 2026-12-15).
+Decided 2026-12-15 (Vladimir): viewer now, edits later, as change messages back to Claude.
 
 ## VR
 
