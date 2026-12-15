@@ -1,0 +1,150 @@
+// The context-parameter `session.analyze` endpoint replacing it is new in 2.5; this keeps the
+// same KaSession-receiver style as the plugin's KotlinAnalysis.
+@file:Suppress("DEPRECATION")
+
+package com.genovich.visualide.standalone
+
+import com.genovich.visualide.actions.ActionDefinition
+import com.genovich.visualide.actions.ActionLayout
+import com.genovich.visualide.actions.NodePalette
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.util.Disposer
+import org.jetbrains.kotlin.analysis.api.analyze
+import org.jetbrains.kotlin.analysis.api.components.KaDiagnosticCheckerFilter
+import org.jetbrains.kotlin.analysis.api.diagnostics.KaSeverity
+import org.jetbrains.kotlin.analysis.api.standalone.buildStandaloneAnalysisAPISession
+import org.jetbrains.kotlin.analysis.project.structure.builder.buildKtLibraryModule
+import org.jetbrains.kotlin.analysis.project.structure.builder.buildKtSdkModule
+import org.jetbrains.kotlin.analysis.project.structure.builder.buildKtSourceModule
+import org.jetbrains.kotlin.config.JvmTarget
+import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
+import org.jetbrains.kotlin.psi.KtClassOrObject
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtNamedFunction
+import java.io.File
+import java.nio.file.Path
+import java.util.zip.ZipFile
+import kotlin.io.path.Path
+
+/**
+ * A Kotlin project opened headless: a standalone Analysis API session over its sources and compile
+ * classpath (plus the running JDK), and the engine's operations on it — parse every `Action` class
+ * into its diagram model, recover T-function ports from the `*Assembly` functions, infer the node
+ * palette from the classpath, and list the compiler's own errors.
+ *
+ * The session snapshots the files when it's opened; reopen to see edits. Close it when done (it
+ * owns an IntelliJ core application's disposable).
+ */
+class StandaloneProject private constructor(
+    private val disposable: Disposable,
+    /** Every Kotlin source file, in path order. */
+    val files: List<KtFile>,
+    private val classpath: List<Path>,
+) : AutoCloseable {
+
+    /** One `Action` class, parsed. */
+    data class Definition(
+        val file: KtFile,
+        /** The model, with T-function ports recovered from the class's `<Name>Assembly`, if any. */
+        val definition: ActionDefinition,
+        /** Why the `invoke` body didn't parse; null when it did (or there's no body). */
+        val bodyError: Throwable?,
+    )
+
+    /** Every class extending `com.genovich.components.Action`, parsed (design.md §2.7's grammar). */
+    fun definitions(): List<Definition> {
+        val assemblies = files
+            .flatMap { file -> file.declarations.filterIsInstance<KtNamedFunction>() }
+            .filter { it.name.orEmpty().endsWith(ActionDefinition.ASSEMBLY_SUFFIX) }
+        return files.flatMap { file ->
+            file.declarations.filterIsInstance<KtClassOrObject>().mapNotNull { ktClass ->
+                val info = StandaloneKotlinAnalysis.parseClass(ktClass)
+                val parsed = ActionDefinition.parse(info) ?: return@mapNotNull null
+                val bodyError = info.invokeBody?.let { ActionLayout.parse(it).exceptionOrNull() }
+                val withPorts = assemblies
+                    .filter { it.containingKtFile.packageFqName == file.packageFqName }
+                    .firstNotNullOfOrNull { assembly ->
+                        ActionDefinition.parseAssembly(StandaloneKotlinAnalysis.parseFunction(assembly), parsed)
+                    }
+                Definition(file, withPorts ?: parsed, bodyError)
+            }
+        }
+    }
+
+    /** The node kinds the classpath's libraries offer (design.md D9), inferred from their signatures. */
+    fun palette(): NodePalette {
+        val anchor = files.firstOrNull() ?: return NodePalette.Empty
+        return NodePalette.of(StandaloneKotlinAnalysis.discoverTopLevelFunctions(anchor, packagesOf(classpath)))
+    }
+
+    /** The compiler's errors in [file], one line each: what `check` reports when an edit doesn't type-check. */
+    fun compilerErrors(file: KtFile): List<String> = analyze(file) {
+        file.collectDiagnostics(KaDiagnosticCheckerFilter.ONLY_COMMON_CHECKERS)
+            .filter { it.severity == KaSeverity.ERROR }
+            .map { "${it.factoryName}: ${it.defaultMessage.lineSequence().first()}" }
+    }
+
+    override fun close() = Disposer.dispose(disposable)
+
+    companion object {
+        /** Opens [sourceRoots] (directories or single files) against [classpath], compiled for [jvmTarget]. */
+        fun open(sourceRoots: List<Path>, classpath: List<Path>, jvmTarget: String? = null): StandaloneProject {
+            // Inlining a library built for a newer JVM target than the default (1.8) is an error.
+            val platform = jvmTarget?.let { JvmTarget.fromString(it) }
+                ?.let { JvmPlatforms.jvmPlatformByTargetVersion(it) }
+                ?: JvmPlatforms.defaultJvmPlatform
+            val disposable = Disposer.newDisposable("visual-ide-engine")
+            try {
+                val session = buildStandaloneAnalysisAPISession(disposable) {
+                    buildKtModuleProvider {
+                        this.platform = platform
+                        val jdk = addModule(buildKtSdkModule {
+                            addBinaryRootsFromJdkHome(Path(System.getProperty("java.home")), isJre = true)
+                            this.platform = platform
+                            libraryName = "JDK"
+                        })
+                        val libraries = addModule(buildKtLibraryModule {
+                            addBinaryRoots(classpath)
+                            this.platform = platform
+                            libraryName = "compileClasspath"
+                        })
+                        addModule(buildKtSourceModule {
+                            addSourceRoots(sourceRoots)
+                            addRegularDependency(libraries)
+                            addRegularDependency(jdk)
+                            this.platform = platform
+                            moduleName = "main"
+                        })
+                    }
+                }
+                val files = session.modulesWithFiles.values.flatten()
+                    .filterIsInstance<KtFile>()
+                    .sortedBy { it.virtualFilePath }
+                return StandaloneProject(disposable, files, classpath)
+            } catch (t: Throwable) {
+                Disposer.dispose(disposable)
+                throw t
+            }
+        }
+
+        /** Opens a Gradle project: its classpath, source roots and JVM target come from Gradle. */
+        fun openGradle(projectDir: File, extraSourceRoots: List<Path> = emptyList()): StandaloneProject {
+            val gradle = GradleClasspath.read(projectDir)
+            return open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget)
+        }
+
+        /** Packages holding classes in the [classpath] jars: the headless stand-in for IntelliJ's stub index. */
+        private fun packagesOf(classpath: List<Path>): Set<String> = classpath
+            .map { it.toFile() }
+            .filter { it.isFile && it.extension == "jar" }
+            .flatMapTo(sortedSetOf()) { jar ->
+                ZipFile(jar).use { zip ->
+                    zip.entries().asSequence()
+                        .map { it.name }
+                        .filter { it.endsWith(".class") && !it.startsWith("META-INF") && '/' in it }
+                        .map { it.substringBeforeLast('/').replace('/', '.') }
+                        .toSet()
+                }
+            }
+    }
+}
