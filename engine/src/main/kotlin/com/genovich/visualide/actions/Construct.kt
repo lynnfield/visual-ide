@@ -1,15 +1,10 @@
 package com.genovich.visualide.actions
 
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.FunctionSignature
-import com.genovich.visualide.analysis.QualifiedCall
+import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.analysis.SealedCase
 import com.genovich.visualide.analysis.TypeShape
-import com.genovich.visualide.ui.LocalNodePalette
-import com.genovich.visualide.ui.TextBlock
 
 /**
  * design.md §2.5's **Construct** value-plumbing node, single-argument form: wraps the incoming
@@ -22,19 +17,6 @@ import com.genovich.visualide.ui.TextBlock
 data class Construct(val kind: ConstructKind) : ActionLayout {
 
     override fun iterator(): Iterator<ActionLayout> = iterator { yield(this@Construct) }
-
-    @Composable
-    override fun Render(onRemove: () -> Unit, modifier: Modifier) {
-        val palette = LocalNodePalette.current
-        val label = palette.loopKinds.firstNotNullOfOrNull { loop ->
-            when (kind) {
-                loop.again -> "↺ ${loop.label}: again"
-                loop.exit -> "⏏ ${loop.label}: exit"
-                else -> null
-            }
-        } ?: kind.label
-        TextBlock(text = label, onRemove = onRemove, modifier = modifier)
-    }
 
     override fun generate(input: String): String = "${kind.fqName}($input)"
 
@@ -58,10 +40,8 @@ data class Construct(val kind: ConstructKind) : ActionLayout {
 
         override fun parse(expression: Expr): Result<Construct> = runCatching {
             // Generated fully qualified (design.md D6): `pkg.Outer.Case(x)` is a qualified call
-            // whose selector is the constructor call itself.
-            val call = checkNotNull(
-                (expression as? QualifiedCall)?.selector as? Call ?: expression as? Call
-            ) { "not a call expression" }
+            // whose selector is the constructor call itself; imported, it's `Case(x)` or `Outer.Case(x)`.
+            val call = checkNotNull(expression.topLevelCall) { "not a call expression" }
             val signature = checkNotNull(call.signature) { "callee did not resolve" }
             check(signature.isConstructor) { "${signature.fqName} is not a constructor" }
             check(call.arguments.size == 1) { "Construct takes exactly one argument" }

@@ -1,12 +1,7 @@
 package com.genovich.visualide.actions
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.Reference
-import com.genovich.visualide.ui.TextBlock
 
 /**
  * Ref (design.md §2.5): names a value already in scope — a local `val`, the composite's own
@@ -24,28 +19,21 @@ import com.genovich.visualide.ui.TextBlock
  * effort, matching this whole type-inference pass never throwing.
  */
 data class Ref(
-    val name: MutableState<String> = mutableStateOf(ActionDefinition.INPUT_PARAM_NAME)
+    val name: String = ActionDefinition.INPUT_PARAM_NAME,
 ) : ActionLayout {
-
-    constructor(name: String) : this(mutableStateOf(name))
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
         yield(this@Ref)
     }
 
-    @Composable
-    override fun Render(onRemove: () -> Unit, modifier: Modifier) {
-        TextBlock(name, onRemove = onRemove, modifier = modifier)
-    }
-
-    override fun generate(input: String): String = name.value
+    override fun generate(input: String): String = name
 
     override fun inferType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
-    ): String = scope[name.value] ?: input
+    ): String = scope[name] ?: input
 
     companion object : ActionLayout.ExpressionParser<Ref> {
         override fun parse(expression: Expr): Result<Ref> = runCatching {

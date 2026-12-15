@@ -85,8 +85,8 @@ class GuessGameRoundTripTest : BasePlatformTestCase() {
         assertThat(code2).describedAs("generate ∘ parse ∘ generate must be a fixed point").isEqualTo(code1)
 
         // Structural sanity: the recovered body has the same shape (loop / passing / 4 steps).
-        val loop = reparsed.body.value as? ScopeCall
-        val passing = loop?.body?.value as? Passing
+        val loop = reparsed.body as? ScopeCall
+        val passing = loop?.body as? Passing
         assertThat(passing).describedAs("loop body should be a passing pipeline").isNotNull()
         assertThat(passing!!.body).hasSize(4)
         assertThat(passing.body[0]).isInstanceOf(Action::class.java)
@@ -94,7 +94,7 @@ class GuessGameRoundTripTest : BasePlatformTestCase() {
         assertThat(passing.body[2]).isInstanceOf(Action::class.java)
         val branch = passing.body[3] as? Branch
         assertThat(branch).describedAs("fourth step should be a Branch").isNotNull()
-        assertThat(branch!!.cases.map { it.caseTypeQualifiedName.value })
+        assertThat(branch!!.cases.map { it.caseTypeQualifiedName })
             .isEqualTo(listOf("specimen.TooLow", "specimen.TooHigh", "specimen.Correct"))
     }
 

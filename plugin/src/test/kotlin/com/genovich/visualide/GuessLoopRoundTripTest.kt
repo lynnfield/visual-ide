@@ -70,14 +70,14 @@ class GuessLoopRoundTripTest : BasePlatformTestCase() {
         assertThat(code2).describedAs("generate ∘ parse ∘ generate must be a fixed point").isEqualTo(code1)
 
         // Structural sanity: the recovered body is Loop(Passing[readGuess, checkGuess]).
-        val loop = reparsed.body.value as? ScopeCall
+        val loop = reparsed.body as? ScopeCall
         assertThat(loop).describedAs("top-level body should be a loop").isNotNull()
         assertThat(loop!!.kind)
             .describedAs("the loop kind is inferred from the real whileActive signature at the call site")
             .isEqualTo(WHILE_ACTIVE)
-        val passing = loop.body.value as? Passing
+        val passing = loop.body as? Passing
         assertThat(passing).describedAs("loop body should be a passing pipeline").isNotNull()
-        assertThat(passing!!.body.filterIsInstance<Action>().map { it.name.value })
+        assertThat(passing!!.body.filterIsInstance<Action>().map { it.name })
             .isEqualTo(listOf("readGuess", "checkGuess"))
     }
 

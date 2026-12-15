@@ -1,20 +1,9 @@
 package com.genovich.visualide.actions
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.ui.Modifier
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.WhenExpr
 import com.genovich.visualide.analysis.singleReturnExpression
 import com.genovich.visualide.types.TYPE_NOTHING
-import com.genovich.visualide.ui.AddNewLayoutButton
-import com.genovich.visualide.ui.RemoveButton
-import com.genovich.visualide.ui.TextBlock
 
 /**
  * Branch (design.md §1.5/D2): domain branching over a **named sealed type**, one labeled out-port
@@ -42,45 +31,24 @@ import com.genovich.visualide.ui.TextBlock
  * dropped again on [parse].
  */
 data class Branch(
-    val cases: SnapshotStateList<Case> = mutableStateListOf()
+    val cases: List<Case> = emptyList(),
 ) : ActionLayout {
 
-    constructor(cases: List<Case>) : this(mutableStateListOf(*cases.toTypedArray()))
-
     data class Case(
-        val caseTypeQualifiedName: MutableState<String>,
-        val body: MutableState<ActionLayout?> = mutableStateOf(null),
-    ) {
-        constructor(caseTypeQualifiedName: String, body: ActionLayout? = null) :
-            this(mutableStateOf(caseTypeQualifiedName), mutableStateOf(body))
-    }
+        val caseTypeQualifiedName: String,
+        val body: ActionLayout? = null,
+    )
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
         yield(this@Branch)
-        cases.forEach { case -> case.body.value?.also { yieldAll(it) } }
-    }
-
-    @Composable
-    override fun Render(onRemove: () -> Unit, modifier: Modifier) {
-        Column(modifier) {
-            TextBlock(text = "branch", onRemove = onRemove)
-            cases.forEach { case ->
-                Row {
-                    TextBlock(case.caseTypeQualifiedName)
-                    case.body.value?.Render(onRemove = { case.body.value = null }, modifier = Modifier)
-                        ?: AddNewLayoutButton(onAdd = case.body::value::set)
-                    RemoveButton(case.caseTypeQualifiedName.value, onRemove = { cases.remove(case) })
-                }
-            }
-            AddNewLayoutButton { layout -> cases.add(Case("NewCase", layout)) }
-        }
+        cases.forEach { case -> case.body?.also { yieldAll(it) } }
     }
 
     override fun generate(input: String): String {
         if (cases.isEmpty()) return TodoStub.generate()
         val clauseLines = cases.map { case ->
-            val body = case.body.value?.generate(SUBJECT_NAME) ?: TodoStub.generate()
-            "    is ${case.caseTypeQualifiedName.value} -> $body"
+            val body = case.body?.generate(SUBJECT_NAME) ?: TodoStub.generate()
+            "    is ${case.caseTypeQualifiedName} -> $body"
         } + "    else -> ${TodoStub.generate()}"
         return clauseLines.joinToString(
             separator = "\n",
@@ -95,7 +63,7 @@ data class Branch(
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
     ): String = cases
-        .map { case -> case.body.value?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING }
+        .map { case -> case.body?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING }
         .firstOrNull()
         ?: TYPE_NOTHING
 

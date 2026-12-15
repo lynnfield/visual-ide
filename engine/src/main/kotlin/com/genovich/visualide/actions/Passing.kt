@@ -1,14 +1,5 @@
 package com.genovich.visualide.actions
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.ExprStmt
@@ -16,34 +7,14 @@ import com.genovich.visualide.analysis.Lambda
 import com.genovich.visualide.analysis.Reference
 import com.genovich.visualide.analysis.Stmt
 import com.genovich.visualide.analysis.ValStmt
-import com.genovich.visualide.ui.AddNewLayoutButton
-import com.genovich.visualide.ui.RemoveButton
 
 data class Passing(
-    val body: SnapshotStateList<ActionLayout> = mutableStateListOf()
+    val body: List<ActionLayout> = emptyList(),
 ) : ActionLayout {
-    constructor(body: List<ActionLayout>) : this(mutableStateListOf(*body.toTypedArray()))
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
         yield(this@Passing)
         body.forEach { yieldAll(it) }
-    }
-
-    @Composable
-    override fun Render(onRemove: () -> Unit, modifier: Modifier) {
-        Box(modifier.width(IntrinsicSize.Min)) {
-            Row {
-                body.forEachIndexed { index, actionLayout ->
-                    AddNewLayoutButton { body.add(index, it) }
-                    actionLayout.Render(
-                        onRemove = { body.remove(actionLayout) },
-                        modifier = Modifier.width(IntrinsicSize.Max),
-                    )
-                }
-                AddNewLayoutButton { body.add(it) }
-            }
-            RemoveButton("Passing", onRemove, Modifier.align(Alignment.TopEnd))
-        }
     }
 
     /**
@@ -83,7 +54,8 @@ data class Passing(
     }
 
     companion object : ActionLayout.ExpressionParser<Passing> {
-        const val RUN_FQN = "kotlin.StandardKt.run"
+        /** The Kotlin FQN, never UAST's JVM facade name `kotlin.StandardKt.run` (see [Expr]). */
+        const val RUN_FQN = "kotlin.run"
 
         override fun parse(expression: Expr): Result<Passing> = runCatching {
             checkNotNull(expression as? Call) { "not a call expression" }

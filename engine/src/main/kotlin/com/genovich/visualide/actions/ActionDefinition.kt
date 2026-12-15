@@ -1,43 +1,27 @@
 package com.genovich.visualide.actions
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.ClassInfo
 import com.genovich.visualide.analysis.FunctionInfo
 import com.genovich.visualide.types.TYPE_NOTHING
-import com.genovich.visualide.ui.AddNewLayoutButton
-import com.genovich.visualide.ui.TextBlock
-import com.genovich.visualide.ui.step
-import com.intellij.openapi.diagnostic.getOrLogException
-import org.jetbrains.jewel.ui.component.Checkbox
-import org.jetbrains.jewel.ui.component.Text
 import java.security.MessageDigest
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
 @OptIn(ExperimentalUuidApi::class)
 data class ActionDefinition(
-    val name: MutableState<String>,
-    val body: MutableState<ActionLayout?> = mutableStateOf(null),
+    val name: String,
+    val body: ActionLayout? = null,
     /**
      * Derived ports (see [signature]) mapped to their assembly-plane default, when they have one
      * other than "required". Attached here, at the definition level, rather than on whichever leaf
      * node happens to produce the port — the body tree stays 100% unaware of T-functions (matches
      * "invisible at the function level"). A port is a T-function exactly when its entry here is
-     * [Show] (`portDefaults.value[portName] == Show`) — see docs/example-rung3.md for why this
+     * [Show] (`portDefaults[portName] == Show`) — see docs/example-rung3.md for why this
      * replaced two earlier designs (a boolean flag on the leaf, then a distinct leaf node type) and
      * a plain `Set<String>` before this.
      */
-    val portDefaults: MutableState<Map<String, PortDefault>> = mutableStateOf(emptyMap()),
+    val portDefaults: Map<String, PortDefault> = emptyMap(),
     val id: Uuid = Uuid.random(),
     /**
      * Set by [parse] when the source's `@Diagram(checksum = …)` doesn't match the checksum of the
@@ -47,50 +31,6 @@ data class ActionDefinition(
      */
     val isDrifted: Boolean = false,
 ) {
-    constructor(
-        name: String,
-        body: ActionLayout? = null,
-        portDefaults: Map<String, PortDefault> = emptyMap(),
-        id: Uuid = Uuid.random(),
-        isDrifted: Boolean = false,
-    ) : this(
-        name = mutableStateOf(name),
-        body = mutableStateOf(body),
-        portDefaults = mutableStateOf(portDefaults),
-        id = id,
-        isDrifted = isDrifted,
-    )
-
-    @Composable
-    fun Render(modifier: Modifier = Modifier.Companion) {
-        Column(modifier = modifier.width(IntrinsicSize.Max)) {
-            TextBlock(name) // todo should I allow self-delete???
-            val paddings = Modifier.padding(horizontal = step)
-            val ports = signature().ports.keys
-            if (ports.isNotEmpty()) {
-                Column(modifier = paddings) {
-                    ports.forEach { portName ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(
-                                checked = portDefaults.value[portName] == Show,
-                                onCheckedChange = { checked ->
-                                    portDefaults.value = if (checked) {
-                                        portDefaults.value + (portName to Show)
-                                    } else {
-                                        portDefaults.value - portName
-                                    }
-                                },
-                            )
-                            Text("`$portName` is a T-function")
-                        }
-                    }
-                }
-            }
-            body.value?.Render(onRemove = { body.value = null }, modifier = paddings)
-                ?: AddNewLayoutButton(modifier = paddings, onAdd = body::value::set)
-        }
-    }
-
     /**
      * Structural type inference (rung 1 / H2), run once and shared by [generate], [generateAssembly],
      * and [generateUiStateFlow]: threads type variables through the body so each port gets its own
@@ -103,7 +43,7 @@ data class ActionDefinition(
         // Seeded with the composite's own input so a top-level Ref(INPUT_PARAM_NAME) resolves to
         // a real type (design.md §2.5) — see ActionLayout.inferType's `scope` parameter.
         val scope = mutableMapOf(INPUT_PARAM_NAME to INPUT_TYPE)
-        val outputType = body.value?.inferType(INPUT_TYPE, fresh, ports, scope) ?: TYPE_NOTHING
+        val outputType = body?.inferType(INPUT_TYPE, fresh, ports, scope) ?: TYPE_NOTHING
         return Signature(typeParameters, ports, outputType)
     }
 
@@ -129,7 +69,7 @@ data class ActionDefinition(
         return """
             @$COM_GENOVICH_COMPONENTS_NODE
             @$COM_GENOVICH_COMPONENTS_DIAGRAM(version = 1, checksum = "${checksumOf(bodyCode)}")
-            class `${name.value}`<$typeParameters>($portDeclarations) : $COM_GENOVICH_COMPONENTS_ACTION<$INPUT_TYPE, ${signature.outputType}>() {
+            class `${name}`<$typeParameters>($portDeclarations) : $COM_GENOVICH_COMPONENTS_ACTION<$INPUT_TYPE, ${signature.outputType}>() {
                 override suspend operator fun $INVOKE_METHOD_NAME($inputParamName: $INPUT_TYPE): ${signature.outputType} =
                     $bodyCode
             }
@@ -138,7 +78,7 @@ data class ActionDefinition(
 
     /** The normalized body text (design.md §2.7) the [checksumOf] hash is taken over. */
     private fun bodyCode(inputParamName: String): String =
-        body.value?.generate(inputParamName) ?: TodoStub.generate()
+        body?.generate(inputParamName) ?: TodoStub.generate()
 
     /**
      * The dependency-plane factory (design.md §3.2): a function taking every leaf port as a
@@ -152,8 +92,8 @@ data class ActionDefinition(
     fun generateAssembly(): String {
         val signature = signature()
         val typeParameters = signature.typeParameters.joinToString(separator = ", ")
-        val tFunctionPortNames = signature.ports.keys.filter { portDefaults.value[it] == Show }
-        val uiStateFlowName = "${name.value}$UI_STATE_FLOW_SUFFIX"
+        val tFunctionPortNames = signature.ports.keys.filter { portDefaults[it] == Show }
+        val uiStateFlowName = "${name}$UI_STATE_FLOW_SUFFIX"
 
         val parameterLines = buildList {
             if (tFunctionPortNames.isNotEmpty()) {
@@ -162,7 +102,7 @@ data class ActionDefinition(
                 add("    `$UI_STATE_FLOW_PARAM_NAME`: `$uiStateFlowName`<$uiStateFlowTypeParameters> = `$uiStateFlowName`()")
             }
             signature.ports.forEach { (portName, io) ->
-                val default = if (portDefaults.value[portName] == Show) {
+                val default = if (portDefaults[portName] == Show) {
                     " = ${Show.SHOW_FQN}(`$UI_STATE_FLOW_PARAM_NAME`.`$portName$FLOW_SUFFIX`)"
                 } else {
                     ""
@@ -195,8 +135,8 @@ data class ActionDefinition(
             }
 
         return """
-            fun <$typeParameters> `${name.value}$ASSEMBLY_SUFFIX`($parameterDeclarations): `${name.value}`<$typeParameters> =
-                `${name.value}`($constructorArguments)
+            fun <$typeParameters> `${name}$ASSEMBLY_SUFFIX`($parameterDeclarations): `${name}`<$typeParameters> =
+                `${name}`($constructorArguments)
         """.trimIndent()
     }
 
@@ -210,7 +150,7 @@ data class ActionDefinition(
      */
     fun generateUiStateFlow(): String? {
         val signature = signature()
-        val tFunctionPortNames = signature.ports.keys.filter { portDefaults.value[it] == Show }
+        val tFunctionPortNames = signature.ports.keys.filter { portDefaults[it] == Show }
         if (tFunctionPortNames.isEmpty()) return null
 
         val typeParameters = uiStateFlowTypeParameters(signature, tFunctionPortNames)
@@ -237,7 +177,7 @@ data class ActionDefinition(
             }
 
         return """
-            class `${name.value}$UI_STATE_FLOW_SUFFIX`<$typeParameters> {
+            class `${name}$UI_STATE_FLOW_SUFFIX`<$typeParameters> {
             $flowDeclarations
 
                 sealed interface Screen<$typeParameters> {
@@ -311,9 +251,11 @@ data class ActionDefinition(
                 ?.let {
                     val definition = ActionDefinition(
                         name = it.name ?: "Unknown",
+                        // A body that doesn't parse leaves the definition empty rather than failing
+                        // it; ActionLayout.parse on the same body gives the reason.
                         body = it.invokeBody
                             ?.let { expr -> ActionLayout.parse(expr) }
-                            ?.getOrLogException { it.printStackTrace() },
+                            ?.getOrNull(),
                     )
                     val storedChecksum = it.diagramChecksum
                     if (storedChecksum == null) {
@@ -342,9 +284,9 @@ data class ActionDefinition(
          * the whole parse.
          */
         fun parseAssembly(functionInfo: FunctionInfo, definition: ActionDefinition): ActionDefinition? {
-            if (functionInfo.name != "${definition.name.value}$ASSEMBLY_SUFFIX") return null
+            if (functionInfo.name != "${definition.name}$ASSEMBLY_SUFFIX") return null
             val body = functionInfo.bodyExpression as? Call ?: return null
-            if (body.resolvedName != definition.name.value) return null
+            if (body.resolvedName != definition.name) return null
 
             val ports = definition.signature().ports.keys
             val recoveredDefaults = functionInfo.parameters
@@ -355,7 +297,7 @@ data class ActionDefinition(
                 }
                 .toMap()
 
-            return definition.copy(portDefaults = mutableStateOf(recoveredDefaults))
+            return definition.copy(portDefaults = recoveredDefaults)
         }
 
         /** SHA-256 of [bodyCode], the checksum stored in `@Diagram` and checked for drift on [parse]. */

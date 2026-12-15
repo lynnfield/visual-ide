@@ -93,11 +93,28 @@ class StateLoopTest : BasePlatformTestCase() {
             .describedAs("generate ∘ parse ∘ generate must be a fixed point")
             .isEqualTo(code1)
 
-        val loop = reparsed.body.value as? StateLoop
+        val loop = reparsed.body as? StateLoop
         assertThat(loop?.kind).describedAs("loop kind is inferred at the call site").isEqualTo(UPDATE_LOOP_UNTIL)
-        val branch = (loop!!.body.value as Passing).body.last() as Branch
-        val exit = (branch.cases.last().body.value as Passing).body.last()
+        val branch = (loop!!.body as Passing).body.last() as Branch
+        val exit = (branch.cases.last().body as Passing).body.last()
         assertThat(exit).isEqualTo(Construct(UPDATE_LOOP_UNTIL.exit))
+    }
+
+    fun testGuessGameWrittenWithImportsParsesToTheSameTree() {
+        addFixtures()
+        // How people and agents write it: imports, no backticks, no @Node/@Diagram.
+        val psiFile = myFixture.copyFileToProject("specimen/GuessGameWithImports.kt", "specimen/GuessGameWithImports.kt")
+            .let { psiManager.findFile(it)!! }
+        val parsed = runBlocking {
+            smartReadAction(project) {
+                psiFile.toUElementOfType<UFile>()
+                    ?.classes
+                    ?.firstOrNull()
+                    ?.let { ActionDefinition.parse(KotlinAnalysis.parseClass(it)) }
+            }
+        }
+        assertThat(parsed?.body).isEqualTo(guessGame().body)
+        assertThat(parsed?.isDrifted).describedAs("no @Diagram, nothing to drift from").isFalse()
     }
 
     fun testGuessGameWithExitTypeChecks() {

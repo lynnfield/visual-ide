@@ -1,8 +1,7 @@
 package com.genovich.visualide.actions
 
-import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.Expr
-import com.genovich.visualide.analysis.QualifiedCall
+import com.genovich.visualide.analysis.topLevelCall
 
 /**
  * Recognizes `com.genovich.components.Show(flow)` — the assembly-plane expression
@@ -22,8 +21,7 @@ object Show : ActionDefinition.PortDefault {
 
     /** On success, the single `flow` argument expression. */
     fun parse(expression: Expr): Result<Expr> = runCatching {
-        checkNotNull(expression as? QualifiedCall) { "not a qualified call expression" }
-            .let { checkNotNull(it.selector as? Call) { "selector should be a call expression" } }
+        checkNotNull(expression.topLevelCall) { "not a call expression" }
             // The real library's `Show` is a data class, so this is a constructor call: match on the
             // resolved callee (the class FQN), not the JVM-side resolved name.
             .also { check(it.signature?.fqName == SHOW_FQN) { "callee should be $SHOW_FQN" } }

@@ -33,7 +33,7 @@ class DefinitionWriter(private val project: Project) {
     fun write(definition: ActionDefinition, origin: KtFile): PsiFile {
         val directory = checkNotNull(origin.containingDirectory) { "${origin.name} is not in a directory" }
         val packageFqName = origin.packageFqName
-        val name = definition.name.value
+        val name = definition.name
         val factory = KtPsiFactory(project)
 
         val existingClass = origin.declarations.filterIsInstance<KtClass>().firstOrNull { it.name == name }

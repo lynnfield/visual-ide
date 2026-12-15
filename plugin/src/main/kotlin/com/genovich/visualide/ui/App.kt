@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,12 +40,13 @@ fun App(
                 .align(Alignment.Center)
                 .horizontalScroll(ScrollState(0))
         ) {
-            currentAction?.Render(Modifier.wrapContentSize())
+            currentAction?.Render(
+                onChange = { actions[it.id] = it },
+                modifier = Modifier.wrapContentSize(),
+            )
                 ?: DefaultButton(
                     onClick = {
-                        val action = ActionDefinition(
-                            name = mutableStateOf("New action")
-                        )
+                        val action = ActionDefinition(name = "New action")
                         actions[action.id] = action
                         currentActionId.value = action.id
                     }
