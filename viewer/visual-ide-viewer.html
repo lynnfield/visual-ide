@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Visual IDE flow viewer</title>
+<meta name="claude:search" content="An interactive flow diagram viewer for Visual IDE programs. It draws a program's logic as nested boxes, with the steps that talk to the outside world (T-functions) highlighted in orange; you pan, zoom, fold boxes and click a step to inspect its ports, types and generated Kotlin code. Similar to a flowchart or node-graph viewer.">
 <!--
   Visual IDE flow viewer: one self-contained page (no network, no dependencies) that draws the
   engine's graph JSON (docs/graph-json.md). It takes a graph in any of these ways (docs/viewer.md):
@@ -23,14 +24,23 @@
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
+  /* Dark: the system's, unless a host forces a theme with data-theme on the root. */
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme=light]) {
       --bg: #1b1b1a; --panel: #242423; --ink: #ecebe6; --muted: #a09f98; --line: #3a3a37;
       --frame: #2c2c2a; --frame-ink: #8d8c84; --node: #2f2f2d; --node-line: #55554f;
       --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d;
       --value: #b197fc; --sel: #7aa2ff; --todo: #6f6e68;
     }
   }
+  :root[data-theme=dark] {
+    color-scheme: dark;
+    --bg: #1b1b1a; --panel: #242423; --ink: #ecebe6; --muted: #a09f98; --line: #3a3a37;
+    --frame: #2c2c2a; --frame-ink: #8d8c84; --node: #2f2f2d; --node-line: #55554f;
+    --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d;
+    --value: #b197fc; --sel: #7aa2ff; --todo: #6f6e68;
+  }
+  :root[data-theme=light] { color-scheme: light; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--sans); }
   #app { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto 1fr; height: 100%; }
