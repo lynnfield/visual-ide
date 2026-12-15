@@ -1,25 +1,14 @@
 package com.genovich.visualide.actions
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.FunctionSignature
 import com.genovich.visualide.analysis.Lambda
-import com.genovich.visualide.analysis.QualifiedCall
+import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.analysis.SealedCase
 import com.genovich.visualide.analysis.TypeShape
 import com.genovich.visualide.analysis.singleReturnExpression
 import com.genovich.visualide.types.TYPE_NOTHING
-import com.genovich.visualide.ui.AddNewLayoutButton
-import com.genovich.visualide.ui.TextBlock
-import com.genovich.visualide.ui.step
 
 /**
  * design.md §1.4's **Loop** operator, exitable: a library state loop such as the real
@@ -35,30 +24,17 @@ import com.genovich.visualide.ui.step
  */
 data class StateLoop(
     val kind: LoopKind,
-    val body: MutableState<ActionLayout?> = mutableStateOf(null),
+    val body: ActionLayout? = null,
 ) : ActionLayout {
-    constructor(kind: LoopKind, body: ActionLayout?) : this(kind, mutableStateOf(body))
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
         yield(this@StateLoop)
-        body.value?.also { yieldAll(it) }
-    }
-
-    @Composable
-    override fun Render(onRemove: () -> Unit, modifier: Modifier) {
-        Column(modifier = modifier.width(IntrinsicSize.Max)) {
-            TextBlock(text = "${kind.label} ↺", onRemove = onRemove)
-            val paddings = Modifier.padding(horizontal = step)
-            body.value?.Render(
-                onRemove = { body.value = null },
-                modifier = paddings,
-            ) ?: AddNewLayoutButton(modifier = paddings, onAdd = body::value::set)
-        }
+        body?.also { yieldAll(it) }
     }
 
     override fun generate(input: String): String = """
         |${kind.fqName}($input) { $STATE_NAME ->
-        |    ${(body.value?.generate(STATE_NAME) ?: TodoStub.generate()).replace("\n", "\n    ")}
+        |    ${(body?.generate(STATE_NAME) ?: TodoStub.generate()).replace("\n", "\n    ")}
         |}
     """.trimMargin()
 
@@ -77,7 +53,7 @@ data class StateLoop(
         val outerExit = scope.remove(exitKey)
         val outerState = scope.put(STATE_NAME, input)
 
-        body.value?.inferType(input, fresh, ports, scope)
+        body?.inferType(input, fresh, ports, scope)
         val result = scope.remove(exitKey) ?: TYPE_NOTHING
 
         outerExit?.let { scope[exitKey] = it }
@@ -90,8 +66,8 @@ data class StateLoop(
         const val STATE_NAME = "state"
 
         override fun parse(expression: Expr): Result<StateLoop> = runCatching {
-            val call = checkNotNull(expression as? QualifiedCall) { "not a qualified call expression" }
-                .let { checkNotNull(it.selector as? Call) { "selector should be a call expression" } }
+            // Fully qualified as generated, or imported as people and agents write it.
+            val call = checkNotNull(expression.topLevelCall) { "not a call expression" }
             val signature = checkNotNull(call.signature) { "callee did not resolve to a Kotlin function" }
             val kind = checkNotNull(LoopKind.of(signature)) { "${signature.fqName} is not a state-loop shape" }
             check(call.arguments.size == 2) { "a state loop takes the initial state and a step lambda" }
@@ -121,12 +97,12 @@ data class LoopKind(
         private const val KOTLIN_STDLIB_PREFIX = "kotlin."
 
         /**
-         * `inline fun <S, R> f(initial: S, step: (S) -> Sum<…S…, …R…>): R`, top-level, outside the
+         * `inline fun <S, R> f(initial: S, step: (S) -> Sum<…S…, …R…>): R`, public, top-level, outside the
          * Kotlin stdlib, where `Sum` is sealed with a case carrying only `S` and a case carrying only
          * `R` (each built from a single-parameter primary constructor). Anything else is null.
          */
         fun of(signature: FunctionSignature): LoopKind? {
-            if (!signature.isInline || !signature.isTopLevel || signature.isExtension) return null
+            if (!signature.isPublic || !signature.isInline || !signature.isTopLevel || signature.isExtension) return null
             if (signature.fqName.startsWith(KOTLIN_STDLIB_PREFIX)) return null
             val (initial, step) = signature.valueParameters.takeIf { it.size == 2 } ?: return null
             val state = initial.type as? TypeShape.TypeParameter ?: return null

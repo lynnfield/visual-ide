@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +20,8 @@ import org.jetbrains.jewel.ui.component.TextField
 @OptIn(ExperimentalJewelApi::class)
 @Composable
 fun TextWithEditor(
-    state: MutableState<String>,
+    text: String,
+    onTextChange: (String) -> Unit,
     modifier: Modifier = Modifier.Companion,
 ) {
     var editor by remember { mutableStateOf(false) }
@@ -31,21 +31,21 @@ fun TextWithEditor(
         contentAlignment = Alignment.Center,
     ) {
         if (editor) {
-            var text by remember { mutableStateOf(TextFieldValue(state.value)) }
+            var value by remember { mutableStateOf(TextFieldValue(text)) }
 
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                value = value,
+                onValueChange = { value = it },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
                     onDone = {
                         editor = false
-                        state.value = text.text
+                        onTextChange(value.text)
                     }
                 ),
             )
         } else {
-            Text(state.value)
+            Text(text)
         }
     }
 }

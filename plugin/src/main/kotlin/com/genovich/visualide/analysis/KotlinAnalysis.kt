@@ -8,11 +8,13 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.resolution.singleFunctionCallOrNull
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedClassSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedFunctionSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolModality
 import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolLocation
+import org.jetbrains.kotlin.analysis.api.symbols.KaSymbolVisibility
 import org.jetbrains.kotlin.analysis.api.types.KaClassType
 import org.jetbrains.kotlin.analysis.api.types.KaFunctionType
 import org.jetbrains.kotlin.analysis.api.types.KaType
@@ -105,15 +107,21 @@ object KotlinAnalysis {
                 selector = toExpr(expression.selector),
             )
 
-            is UCallExpression -> Call(
-                sourceText = sourceText,
-                resolvedName = resolvedName,
-                resolvedQualifiedName = resolvedQualifiedName,
-                methodName = expression.methodName,
-                receiver = expression.receiver?.let { toExpr(it) },
-                arguments = expression.valueArguments.map { toExpr(it) },
-                signature = (expression.sourcePsi as? KtCallExpression)?.let { signatureOf(it) },
-            )
+            is UCallExpression -> {
+                val callee = (expression.sourcePsi as? KtCallExpression)?.let { calleeOf(it) }
+                Call(
+                    sourceText = sourceText,
+                    resolvedName = resolvedName,
+                    // UAST resolves a call to its JVM light method, so a top-level function comes
+                    // back under its file facade (`kotlin.StandardKt.run`); the IR carries the
+                    // Kotlin FQN (`kotlin.run`), as the standalone adapter does.
+                    resolvedQualifiedName = callee?.fqName ?: resolvedQualifiedName,
+                    methodName = expression.methodName,
+                    receiver = expression.receiver?.let { toExpr(it) },
+                    arguments = expression.valueArguments.map { toExpr(it) },
+                    signature = callee?.signature,
+                )
+            }
 
             is ULambdaExpression -> Lambda(
                 sourceText = sourceText,
@@ -195,13 +203,18 @@ object KotlinAnalysis {
      * loses exactly the Kotlin-level facts node recognition needs (`inline`, function types,
      * `Nothing`). Null when the call doesn't resolve to a named Kotlin function.
      */
-    private fun signatureOf(call: KtCallExpression): FunctionSignature? = analyze(call) {
+    private fun calleeOf(call: KtCallExpression): Callee = analyze(call) {
         when (val symbol = call.resolveToCall()?.singleFunctionCallOrNull()?.symbol) {
-            is KaNamedFunctionSymbol -> signatureOf(symbol)
-            is KaConstructorSymbol -> signatureOf(symbol)
-            else -> null
+            is KaNamedFunctionSymbol ->
+                Callee(symbol.callableId?.asSingleFqName()?.asString(), signatureOf(symbol))
+            is KaConstructorSymbol ->
+                Callee(symbol.containingClassId?.asFqNameString(), signatureOf(symbol))
+            else -> Callee(symbol?.callableId?.asSingleFqName()?.asString(), null)
         }
     }
+
+    /** A call's resolved callee: its Kotlin FQN and, for a named function or constructor, its shape. */
+    private class Callee(val fqName: String?, val signature: FunctionSignature?)
 
     /**
      * Every top-level Kotlin function declared in [scope] (sources and attached library binaries
@@ -217,6 +230,8 @@ object KotlinAnalysis {
             .filterNot { it.startsWith(KOTLIN_STDLIB_PREFIX) }
             .flatMap { fqName -> index[fqName, project, scope] }
             .filter { it.hasModifier(KtTokens.INLINE_KEYWORD) && it.valueParameters.size in 1..2 }
+            // `internal`/`private` library functions are public in bytecode; skip them early.
+            .filterNot { it.hasModifier(KtTokens.INTERNAL_KEYWORD) || it.hasModifier(KtTokens.PRIVATE_KEYWORD) }
             .mapNotNull { function -> signatureOf(function) }
             .distinct()
             .toList()
@@ -230,6 +245,7 @@ object KotlinAnalysis {
         val fqName = symbol.callableId?.asSingleFqName()?.asString() ?: return null
         return FunctionSignature(
             fqName = fqName,
+            isPublic = symbol.isPublicApi(),
             isInline = symbol.isInline,
             isTopLevel = symbol.location == KaSymbolLocation.TOP_LEVEL,
             isExtension = symbol.isExtension,
@@ -245,6 +261,7 @@ object KotlinAnalysis {
         val classId = symbol.containingClassId ?: return null
         return FunctionSignature(
             fqName = classId.asFqNameString(),
+            isPublic = symbol.isPublicApi(),
             isInline = false,
             isTopLevel = false,
             isExtension = false,
@@ -300,6 +317,9 @@ object KotlinAnalysis {
     }
 
     private const val KOTLIN_STDLIB_PREFIX = "kotlin."
+
+    private fun KaCallableSymbol.isPublicApi(): Boolean =
+        visibility == KaSymbolVisibility.PUBLIC || visibility == KaSymbolVisibility.PROTECTED
 
     /** `val name = …` as a single-variable [UDeclarationsExpression], if [expression] is one. */
     private fun localVariableOf(expression: UExpression?): ULocalVariable? =

@@ -116,7 +116,7 @@ private fun withRecoveredPortDefaults(
 ): ActionDefinition {
     val functionInfo = definitionFile
         ?.parent
-        ?.findChild("${definition.name.value}${ActionDefinition.ASSEMBLY_SUFFIX}.kt")
+        ?.findChild("${definition.name}${ActionDefinition.ASSEMBLY_SUFFIX}.kt")
         ?.toPsiFile(project)
         ?.toUElementOfType<UFile>()
         ?.classes
@@ -136,11 +136,11 @@ private fun withRecoveredPortDefaults(
  */
 private fun save(actionDefinition: ActionDefinition, origin: VirtualFile?, project: Project) {
     val originFile = origin?.toPsiFile(project) as? KtFile ?: run {
-        logger<VisualIdeToolWindowFactory>().warn("Not saving `${actionDefinition.name.value}`: open a Kotlin file to save it next to")
+        logger<VisualIdeToolWindowFactory>().warn("Not saving `${actionDefinition.name}`: open a Kotlin file to save it next to")
         return
     }
 
-    WriteCommandAction.runWriteCommandAction(project, "Save ${actionDefinition.name.value}", null, {
+    WriteCommandAction.runWriteCommandAction(project, "Save ${actionDefinition.name}", null, {
         val functionFile = DefinitionWriter(project).write(actionDefinition, originFile)
         functionFile.virtualFile?.let { FileEditorManager.getInstance(project).openFile(it, true) }
     })

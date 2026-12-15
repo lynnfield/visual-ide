@@ -1,16 +1,9 @@
 package com.genovich.visualide.actions
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.Modifier
 import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.QualifiedCall
 import com.genovich.visualide.types.TYPE_NOTHING
-import com.genovich.visualide.ui.AddNewLayoutButton
-import com.genovich.visualide.ui.RemoveButton
 
 /**
  * Tuple (design.md §2.5): `first to second` — a product of two values, both computed from the
@@ -25,31 +18,18 @@ import com.genovich.visualide.ui.RemoveButton
  * extension function, callable either way.
  */
 data class Tuple(
-    val first: MutableState<ActionLayout?> = mutableStateOf(null),
-    val second: MutableState<ActionLayout?> = mutableStateOf(null),
+    val first: ActionLayout? = null,
+    val second: ActionLayout? = null,
 ) : ActionLayout {
-
-    constructor(first: ActionLayout?, second: ActionLayout?) : this(mutableStateOf(first), mutableStateOf(second))
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
         yield(this@Tuple)
-        first.value?.also { yieldAll(it) }
-        second.value?.also { yieldAll(it) }
-    }
-
-    @Composable
-    override fun Render(onRemove: () -> Unit, modifier: Modifier) {
-        Row(modifier) {
-            first.value?.Render(onRemove = { first.value = null }, modifier = Modifier)
-                ?: AddNewLayoutButton(onAdd = first::value::set)
-            second.value?.Render(onRemove = { second.value = null }, modifier = Modifier)
-                ?: AddNewLayoutButton(onAdd = second::value::set)
-            RemoveButton("Tuple", onRemove)
-        }
+        first?.also { yieldAll(it) }
+        second?.also { yieldAll(it) }
     }
 
     override fun generate(input: String): String =
-        "${first.value?.generate(input) ?: TodoStub.generate()}.to(${second.value?.generate(input) ?: TodoStub.generate()})"
+        "${first?.generate(input) ?: TodoStub.generate()}.to(${second?.generate(input) ?: TodoStub.generate()})"
 
     override fun inferType(
         input: String,
@@ -57,8 +37,8 @@ data class Tuple(
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
     ): String {
-        val firstType = first.value?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING
-        val secondType = second.value?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING
+        val firstType = first?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING
+        val secondType = second?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING
         return "kotlin.Pair<$firstType, $secondType>"
     }
 

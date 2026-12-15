@@ -28,8 +28,8 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Run plugin tests
-        run: ./gradlew :plugin:test --console=plain
+      - name: Run engine and plugin tests
+        run: ./gradlew :engine:test :plugin:test --console=plain
 
       # The milestone's acceptance check: the plugin-generated GuessGame runs on the real
       # components library and ends on the winning guess.
@@ -43,5 +43,6 @@ jobs:
         with:
           name: plugin-test-reports
           path: |
+            engine/build/reports/tests/test
             plugin/build/reports/tests/test
             demo/GuessGameDemo/build/reports/tests/test

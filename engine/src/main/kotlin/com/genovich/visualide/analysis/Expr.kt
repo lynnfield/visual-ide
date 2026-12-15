@@ -89,6 +89,16 @@ data class ExprStmt(
     val expr: Expr,
 ) : Stmt
 
+/**
+ * The call behind a call to a top-level function or a constructor, written either fully qualified
+ * (`pkg.f(…)`, the generated canonical form: a [QualifiedCall] whose selector is the call) or
+ * imported (`f(…)`, a bare [Call]) — how people and agents write Kotlin. Whether the callee really
+ * is top-level (and not a member or extension called on a value) is the caller's check, on
+ * [Call.signature].
+ */
+val Expr.topLevelCall: Call?
+    get() = ((this as? QualifiedCall)?.selector ?: this) as? Call
+
 /** The trailing return expression of a [Lambda] whose body is exactly one statement — the shape
  * every node parser that just needs "the lambda's one expression" (no named vals) wants. */
 val Lambda.singleReturnExpression: Expr?

@@ -43,7 +43,7 @@ class DefinitionWriterTest : BasePlatformTestCase() {
             """.trimIndent(),
         ) as KtFile
 
-        val definition = guessLoop().apply { portDefaults.value = mapOf("readGuess" to Show) }
+        val definition = guessLoop().copy(portDefaults = mapOf("readGuess" to Show))
         val written = WriteCommandAction.writeCommandAction(project).compute<KtFile, Throwable> {
             DefinitionWriter(project).write(definition, origin) as KtFile
         }

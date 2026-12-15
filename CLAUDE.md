@@ -69,10 +69,17 @@ code, files changed, verification notes, limitations feeding back into §6).
 
 ## Repository layout
 
-This is a Kotlin Multiplatform Gradle project, but only one module currently has real work in it:
+This is a Kotlin Multiplatform Gradle project; the modules with real work in them:
 
-- **`plugin/`** — the actual product: an IntelliJ platform plugin (Kotlin/JVM + Compose via
-  Jewel). All active development happens here. Entry point is
+- **`engine/`** — the host-free engine (M2 of the Claude plugin pivot): the `ActionLayout` model
+  (immutable node values), `ActionDefinition`, codegen, structural type inference, the palette's
+  shape rules and the expression IR (`com.genovich.visualide.analysis`). Depends on nothing but the
+  stdlib, so an import of Compose, IntelliJ or UAST doesn't compile there — that boundary is what
+  lets the same engine run in the IDE and headless. Pure JUnit tests: `./gradlew :engine:test`.
+- **`plugin/`** — the IntelliJ platform plugin (Kotlin/JVM + Compose via Jewel), frozen after M1
+  (the Claude plugin replaces it) and kept for its UAST-adapter tests. It holds the UAST adapter
+  (`analysis/KotlinAnalysis.kt`) and the diagram UI (`ui/NodeViews.kt` renders the engine's nodes;
+  an edit builds a new node through `onChange`). Entry point is
   `VisualIdeToolWindowFactory` (registers a Compose tool window tab, parses the currently open
   file's `Action` classes into diagram models via UAST, and renders them). Save goes through
   `DefinitionWriter`: the class is replaced in place in the file it came from (or written to a new
@@ -121,19 +128,21 @@ Notes:
   Compose Material3 — Material3 crashes at runtime inside the IntelliJ platform classloader
   (`ComposerImpl` cast exception across classloaders). Any new plugin UI must use Jewel.
 
-## Architecture of the `plugin` module
+## Architecture of the engine and the `plugin` module
 
-### The `ActionLayout` model (`plugin/src/main/kotlin/com/genovich/visualide/actions/`)
+### The `ActionLayout` model (`engine/src/main/kotlin/com/genovich/visualide/actions/`)
 
 Everything the diagram can represent implements `ActionLayout`, a closed but growing set of node
-types, each of which is simultaneously:
+types. Nodes are immutable data classes (structural equality, so tests compare whole trees), and
+each is simultaneously:
 
-1. a Compose-renderable diagram node (`Render`),
-2. a Kotlin code generator (`generate`),
-3. a structural type-inference step (`inferType` — mints per-port type variables so generated
+1. a Kotlin code generator (`generate`),
+2. a structural type-inference step (`inferType` — mints per-port type variables so generated
    code actually type-checks instead of sharing one placeholder `<Input, Output>`), and
-4. a UAST parser (`companion object : ActionLayout.UExpressionParser<T>`, `parse`) that recognizes
-   its own generated shape in source and reconstructs the model from it.
+3. a parser over the engine IR (`companion object : ActionLayout.ExpressionParser<T>`, `parse`)
+   that recognizes its own shape in source and reconstructs the model from it.
+
+Rendering is not the node's job: the IntelliJ plugin's `ui/NodeViews.kt` draws them.
 
 Current node types, each in its own file:
 
@@ -167,18 +176,23 @@ Of design.md §2.5's full value-plumbing palette, only `Tuple` and `Ref` are imp
 `Construct`/`Copy`/`Project`/`Select`/`Guard`/`Not` are not — each is an independent, bounded
 follow-up in the same shape as the existing nodes.
 
-`ActionLayout.parse` (the dispatcher in `ActionLayout.kt`) races all node parsers concurrently
-against a UAST expression and requires **exactly one** to succeed — zero or multiple matches are
-both errors (ambiguous grammar is a bug, not a feature). Parsers match on fully-qualified resolved
-names (e.g. `kotlin.StandardKt.run`) or, for library-derived nodes, on the resolved callee's
-signature shape, so **only
-canonical, fully-qualified generated code round-trips** — hand-written code using imports is not
-guaranteed to parse. This is a deliberate scope boundary (see `docs/example-rung0.md`), not a bug.
+`ActionLayout.parse` (the dispatcher in `ActionLayout.kt`) tries every node parser in turn, on the
+calling thread, against an IR expression and requires **exactly one** to succeed — zero or
+multiple matches are both errors (ambiguous grammar is a bug, not a feature). It used to race them
+on `Dispatchers.Default` inside IntelliJ's `runBlockingCancellable`, which threw headless and
+deadlocked on deep trees (`docs/spike-headless-parse.md`). Parsers match on resolved Kotlin FQNs
+(e.g. `kotlin.run`, never UAST's JVM facade name `kotlin.StandardKt.run`) or, for library-derived
+nodes and `Construct`, on the resolved callee's signature shape. A call to a top-level function or
+constructor parses the same written fully qualified (generated) or imported (how people and agents
+write it: `Expr.topLevelCall`), so `GuessGame` with imports, no backticks and no annotations parses
+to the same tree. Generation stays canonical and fully qualified, and the rest of the grammar
+(named SSA `val`s in `run { }`, `a.to(b)`, `when (val branch = …)`, `{ state -> }`) is still
+required — see the spike doc's list of what free-form code trips on.
 
 `ActionDefinition` is the top-level container (maps to a generated Kotlin class): it holds a
-name, a mutable `body: ActionLayout?`, derives constructor dependency ports automatically by
+name, a `body: ActionLayout?`, derives constructor dependency ports automatically by
 walking the body's leaf `Action`s, threads type variables through `inferType` to produce a
-type-checking generated class, and (`portDefaults: MutableState<Map<String, PortDefault>>`)
+type-checking generated class, and (`portDefaults: Map<String, PortDefault>`)
 attaches each derived port's assembly-plane default, when it has one other than "required" (design.md
 §1.6, §5.1) — see "T-function recognition" below.
 
@@ -283,15 +297,18 @@ call/qualified-call/lambda/reference shapes, plus `WhenExpr`/`WhenCase` for `Bra
 `KotlinAnalysis` (`parseClass`/`toExpr`) is the sole UAST↔IR adapter, interposed in rung 4 to keep
 the engine portable beyond IntelliJ (`docs/design.md` §4.5, D12). Resolution
 (`resolvedName`/`resolvedQualifiedName`) is computed eagerly by the adapter and carried as a field
-on every `Expr` variant. Don't import `org.jetbrains.uast` in a node's `parse` — extend the IR
-instead if it can't express the new shape. Two platform utilities intentionally stayed out of the
-IR as out-of-scope (`runBlockingCancellable`, `getOrLogException`) since neither carries
-UAST/PSI types across the boundary.
+on every `Expr` variant; `resolvedQualifiedName` is always the Kotlin FQN (the UAST adapter asks
+the Analysis API for a call's callee rather than reporting UAST's JVM light method). The IR lives
+in `engine/`, the adapter in `plugin/`, so a node can't import UAST at all — extend the IR instead
+if it can't express a new shape. `FunctionSignature.isPublic` keeps `internal` library functions
+(public in bytecode, e.g. `kotlinx.coroutines.internal.loop`) out of the palette.
 
 ### Tests
 
-`plugin/src/test/kotlin/.../GuessLoop{Generate,RoundTrip}Test.kt` are the reference tests for the
-round-trip contract, built around a synthetic "guess the number" specimen.
+`plugin/src/test/kotlin/.../GuessLoopRoundTripTest.kt` and `StateLoopTest.kt` are the reference
+tests for the round-trip contract, built around a synthetic "guess the number" specimen. Tests
+that need no host (generation, the parser dispatcher on hand-built IR, the palette's shape rules)
+live in `engine/src/test` and run in seconds.
 Every fixture test uses the shared `ComponentsProjectDescriptor` (`TestSupport.kt`), which attaches
 the real `kotlin-stdlib.jar` (the default light project has no Kotlin runtime, so `run` wouldn't
 resolve) **and the real published `com.genovich.components` jars** from the `componentsLibrary`

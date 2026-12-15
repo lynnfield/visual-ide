@@ -16,6 +16,13 @@ data class FunctionSignature(
      * constructor ([isConstructor]), the constructed class's FQN.
      */
     val fqName: String,
+    /**
+     * Declared `public` (or `protected`, never reachable from a call site here) rather than
+     * `internal`/`private`. A library's `internal` functions are public in its bytecode, so only the
+     * Kotlin metadata says they're off limits — e.g. `kotlinx.coroutines.internal.loop`, which has
+     * the scope-call shape but isn't callable from outside kotlinx.coroutines.
+     */
+    val isPublic: Boolean,
     val isInline: Boolean,
     val isTopLevel: Boolean,
     val isExtension: Boolean,

@@ -1,6 +1,5 @@
 package com.genovich.visualide
 
-import androidx.compose.runtime.mutableStateOf
 import com.genovich.visualide.actions.Action
 import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.Passing
@@ -50,7 +49,7 @@ class GuessLoopParseAssemblyTest : BasePlatformTestCase() {
         val recovered = ActionDefinition.parseAssembly(functionInfo, bodyOnlyDefinition)
 
         assertThat(recovered).describedAs("should recognize its own assembly").isNotNull()
-        assertThat(recovered!!.portDefaults.value)
+        assertThat(recovered!!.portDefaults)
             .describedAs("readGuess should be recovered as a T-function; checkGuess stays required")
             .isEqualTo(mapOf("readGuess" to Show))
     }
@@ -62,13 +61,13 @@ class GuessLoopParseAssemblyTest : BasePlatformTestCase() {
         val recovered = ActionDefinition.parseAssembly(functionInfo, original)
 
         assertThat(recovered).describedAs("should recognize its own assembly").isNotNull()
-        assertThat(recovered!!.portDefaults.value).isEmpty()
+        assertThat(recovered!!.portDefaults).isEmpty()
     }
 
     fun testRejectsAssemblyOfADifferentDefinition() {
         val original = guessLoopDefinition(mapOf("readGuess" to Show))
         val functionInfo = parseAssemblyFunction(original)
-        val unrelatedDefinition = guessLoopDefinition(emptyMap()).copy(name = mutableStateOf("SomethingElse"))
+        val unrelatedDefinition = guessLoopDefinition(emptyMap()).copy(name = "SomethingElse")
 
         assertThat(ActionDefinition.parseAssembly(functionInfo, unrelatedDefinition))
             .describedAs("a function named `GuessLoopAssembly` isn't `SomethingElseAssembly`'s own assembly")

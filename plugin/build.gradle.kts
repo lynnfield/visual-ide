@@ -42,6 +42,9 @@ val componentsLibrary: Configuration by configurations.creating {
 // Configure Gradle IntelliJ Plugin
 // Read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin.html
 dependencies {
+    // The host-free engine (model, codegen, IR); this plugin adds the UAST adapter and the UI.
+    implementation(project(":engine"))
+
     componentsLibrary(libs.genovich.components.whileActive)
     componentsLibrary(libs.genovich.components.updateLoop)
     componentsLibrary(libs.genovich.components.oneOf)
