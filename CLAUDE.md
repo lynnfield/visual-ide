@@ -62,6 +62,11 @@ question — before grepping or reading files blind:
   `FunctionInfo` IR shape for top-level functions, `KotlinAnalysis.parseFunction`, and
   `ActionDefinition.parseAssembly` recover `portDefaults` from a parsed `<Name>Assembly.kt`.
 
+- **`docs/spike-headless-parse.md`** — the M2 spike: the engine on the standalone Kotlin Analysis
+  API, classpath from Gradle (JVM and Android), import tolerance, and the engine couplings M2 removed.
+- **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
+  adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
+
 These example docs are progress logs for the rung ladder in `docs/design.md` §6 — see
 "Implementation status" below for what's done vs. still open. When a new rung is completed, add a
 matching `docs/example-rungN.md` following the same structure (what was added, expected generated
@@ -85,6 +90,13 @@ This is a Kotlin Multiplatform Gradle project; the modules with real work in the
   `DefinitionWriter`: the class is replaced in place in the file it came from (or written to a new
   `<Name>.kt` next to the file that was open), with `<Name>Assembly.kt`/`<Name>UiStateFlow.kt`
   beside it in the same package, all reformatted.
+- **`engine-standalone/`** — a separate Gradle build (Kotlin 2.5.0; the Analysis API is only
+  published from 2.5) that compiles `engine/`'s sources behind the second adapter,
+  `StandaloneKotlinAnalysis` (PSI + standalone Analysis API → the same IR), plus `GradleClasspath`
+  (reads a project's classpath through its own wrapper and an injected init script),
+  `StandaloneProject` (definitions, palette, compiler errors) and the `visual-ide-engine` CLI. What
+  the Claude plugin (M3) runs. `cd engine-standalone && ./gradlew test`. Changes to the IR or a node
+  must keep both adapters' tests green.
 - **`annotations/`** — `@Node`/`@Diagram` (package `com.genovich.components`, source retention),
   which generated classes carry but components 0.2.0 doesn't publish yet. The plugin tests attach
   its jar; `demo/GuessGameDemo` compiles its source.
@@ -114,6 +126,13 @@ All commands run from the repo root using the Gradle wrapper.
 
 # Build the plugin distribution
 ./gradlew :plugin:buildPlugin
+
+# Engine unit tests (no IDE, seconds)
+./gradlew :engine:test
+
+# Headless engine (separate build): tests, and the CLI on the demo project
+cd engine-standalone && ./gradlew test installDist
+build/install/visual-ide-engine/bin/visual-ide-engine ../demo/GuessGameDemo
 ```
 
 Notes:

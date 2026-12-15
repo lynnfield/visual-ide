@@ -31,6 +31,12 @@ jobs:
       - name: Run engine and plugin tests
         run: ./gradlew :engine:test :plugin:test --console=plain
 
+      # The headless engine (M2): GuessGame parsed, regenerated and checked on the standalone
+      # Analysis API, with the demo project's classpath read from Gradle. No IDE.
+      - name: Run headless engine tests
+        working-directory: engine-standalone
+        run: ./gradlew test installDist --console=plain
+
       # The milestone's acceptance check: the plugin-generated GuessGame runs on the real
       # components library and ends on the winning guess.
       - name: Play the generated GuessGame to a win
@@ -44,5 +50,6 @@ jobs:
           name: plugin-test-reports
           path: |
             engine/build/reports/tests/test
+            engine-standalone/build/reports/tests/test
             plugin/build/reports/tests/test
             demo/GuessGameDemo/build/reports/tests/test

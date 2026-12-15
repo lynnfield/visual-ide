@@ -1,0 +1,41 @@
+// Injected with --init-script, so the analysed project's own build files stay untouched. Prints the
+// main compile classpath, Kotlin source roots and JVM target: "CP <path>", "SRC <path>", "JVM_TARGET <v>".
+allprojects { p ->
+    p.tasks.register("visualIdeClasspath") {
+        // Android's R class is generated, not on any classpath: build it first (a library's
+        // generateDebugRFile, an app's processDebugResources). Seconds, but it is a build step.
+        ["generateDebugRFile", "processDebugResources"].each { name ->
+            if (p.tasks.names.contains(name)) dependsOn(name)
+        }
+        doLast {
+            // The JVM target matters: inlining library bytecode built for a newer target is an error.
+            def compile = p.tasks.findByName("compileKotlin") ?: p.tasks.findByName("compileDebugKotlin")
+            def jvmTarget = compile?.hasProperty("compilerOptions") ? compile.compilerOptions.jvmTarget.getOrNull()?.target : null
+            if (jvmTarget != null) println "JVM_TARGET " + jvmTarget
+            def android = p.extensions.findByName("android")
+            if (android != null) {
+                // Android: the compile classpath is per variant, platform classes come from the SDK's
+                // android.jar (bootClasspath), and AAR dependencies only become jars through AGP's
+                // artifact transforms ("android-classes-jar").
+                android.bootClasspath.each { println "CP " + it }
+                def cfg = p.configurations.findByName("debugCompileClasspath")
+                def artifactType = Attribute.of("artifactType", String)
+                cfg?.incoming?.artifactView { attributes { attribute(artifactType, "android-classes-jar") } }?.files?.each { println "CP " + it }
+                p.fileTree(p.layout.buildDirectory.dir("intermediates")) {
+                    include "compile_r_class_jar/debug/**/R.jar", "compile_and_runtime_not_namespaced_r_class_jar/debug/**/R.jar"
+                }.each { println "CP " + it }
+                ["src/main/java", "src/main/kotlin", "src/debug/java", "src/debug/kotlin"].each { d ->
+                    def f = p.file(d); if (f.exists()) println "SRC " + f
+                }
+                return
+            }
+            def sourceSets = p.extensions.findByName("sourceSets")
+            def main = sourceSets?.findByName("main")
+            if (main != null) {
+                main.compileClasspath.files.each { println "CP " + it }
+                def kotlin = main.extensions.findByName("kotlin")
+                (kotlin != null ? kotlin.srcDirs : main.java.srcDirs).each { if (it.exists()) println "SRC " + it }
+            }
+        }
+    }
+}
