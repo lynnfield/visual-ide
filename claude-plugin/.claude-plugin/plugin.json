@@ -1,0 +1,17 @@
+{
+  "name": "visual-ide",
+  "displayName": "Visual IDE",
+  "version": "0.1.0",
+  "description": "Functions-based Kotlin with a reviewable flow: a skill that teaches the shape, a hook that checks every .kt edit with the headless diagram engine, and an MCP server (check, parse, palette, generate, graph, show_flow).",
+  "author": {
+    "name": "Vladimir Genovich",
+    "url": "https://github.com/lynnfield"
+  },
+  "homepage": "https://github.com/lynnfield/visual-ide",
+  "repository": "https://github.com/lynnfield/visual-ide",
+  "license": "MIT",
+  "keywords": ["kotlin", "functions-based", "architecture", "diagram", "mcp"],
+  "network": {
+    "hosts": ["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"]
+  }
+}

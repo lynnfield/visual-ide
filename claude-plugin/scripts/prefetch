@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# SessionStart: fetch the engine in the background on first use, so the first edit check and the
+# MCP server don't wait on a ~90 MB download. Returns at once; never fails the session.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+( "$here/engine" install </dev/null >/dev/null 2>&1 & ) || true
+exit 0

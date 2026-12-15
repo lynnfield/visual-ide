@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "visual-ide": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/scripts/engine",
+      "args": ["mcp"]
+    }
+  }
+}

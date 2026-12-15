@@ -57,6 +57,8 @@ import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtReferenceExpression
 import org.jetbrains.kotlin.psi.KtReturnExpression
+import org.jetbrains.kotlin.psi.KtSimpleNameExpression
+import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
 import org.jetbrains.kotlin.psi.KtWhenExpression
 
@@ -153,10 +155,15 @@ object StandaloneKotlinAnalysis {
                 )
             }
 
-            else -> {
+            // A name (or `this`): resolved, so `Ref` can read it. Anything else the IR has no shape
+            // for (an infix call, an operator, an `if`) stays unresolved, so no node accepts it:
+            // `a to b` resolves to `kotlin.to` and would otherwise read as `Ref("to")`.
+            is KtSimpleNameExpression, is KtThisExpression -> {
                 val resolved = resolvedSymbolOf(expression)
                 Reference(sourceText, nameOf(resolved), kotlinFqNameOf(resolved))
             }
+
+            else -> Reference(sourceText, null, null)
         }
     }
 

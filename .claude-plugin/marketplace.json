@@ -1,0 +1,17 @@
+{
+  "name": "visual-ide",
+  "owner": {
+    "name": "Vladimir Genovich",
+    "url": "https://github.com/lynnfield"
+  },
+  "description": "Visual IDE: functions-based Kotlin that Claude writes and you review as a flow.",
+  "plugins": [
+    {
+      "name": "visual-ide",
+      "source": "./claude-plugin",
+      "description": "Teaches Claude the functions-based shape (Action classes, T-functions), checks every Kotlin edit against it with the headless diagram engine, and draws the flow.",
+      "category": "development",
+      "tags": ["kotlin", "architecture", "diagrams"]
+    }
+  ]
+}

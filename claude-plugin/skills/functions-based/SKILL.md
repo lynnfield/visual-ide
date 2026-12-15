@@ -1,0 +1,127 @@
+---
+name: functions-based
+description: Write or change functions-based Kotlin, where logic is Action classes from com.genovich.components and every UI or outside-world interaction is a T-function port. Use when editing a class extending com.genovich.components.Action, its <Name>Assembly or <Name>UiStateFlow, or when asked to build a feature in this architecture, so the Visual IDE engine can read the code as a flow diagram.
+---
+
+# Functions-based Kotlin
+
+The app's logic is the core, and everything else is built around it. Every logic step is a
+function, and functions combine into bigger functions. Every interaction with the outside world (a
+screen, the network, a sensor) is a **T-function**: it blocks the flow, hands its input plus a
+callback to something outside, and the flow continues when that outside part answers.
+
+In code, a function is an `Action<In, Out>` from `com.genovich.components` (a `suspend (In) -> Out`
+object). A composite `Action` takes the `Action`s it uses as constructor parameters, its **ports**,
+and composes them in `invoke`. The Visual IDE engine reads `invoke` as a flow diagram, so the body
+has to follow a small grammar. Anything outside it doesn't parse, and the edit hook tells you where.
+
+## The files of one feature
+
+Taking `GuessGame` (the reference specimen) as the example, in one package:
+
+| File | What it holds |
+|---|---|
+| `Comparison.kt` | Domain types. A choice is a `sealed interface` whose cases are top-level `object`s or classes. |
+| `GuessGame.kt` | The `Action` class: ports in the constructor, the flow in `invoke`. |
+| `GuessGameAssembly.kt` | `fun GuessGameAssembly(...)`: wires the ports. A T-function port defaults to `Show(uiStateFlow.<port>Flow)`. |
+| `GuessGameUiStateFlow.kt` | One `MutableStateFlow<UiState<In, Out>?>` per T-function, plus a `screen` flow: what the UI renders. |
+
+Write the domain types and the `Action` class yourself, then let the `generate` tool write the
+assembly and the UI-state flow (see "Workflow").
+
+## The shape of `invoke`
+
+```kotlin
+class GuessGame<Input, T1, T2, T3>(
+    val askGuess: Action<Input, T1>,
+    val compare: Action<Pair<Input, T1>, T2>,
+    val showResult: Action<T2, T3>,
+) : Action<Input, T3>() {
+    override suspend operator fun invoke(input: Input): T3 =
+        updateLoopUntil(input) { state ->
+            run {
+                val step1 = askGuess(state)
+                val step2 = state.to(step1)
+                val step3 = compare(step2)
+                val step4 = when (val branch = step3) {
+                    is TooLow -> run {
+                        val step1 = showResult(branch)
+                        val step2 = state
+                        val step3 = OneOf.First(step2)
+                        step3
+                    }
+                    is TooHigh -> run {
+                        val step1 = showResult(branch)
+                        val step2 = state
+                        val step3 = OneOf.First(step2)
+                        step3
+                    }
+                    is Correct -> run {
+                        val step1 = showResult(branch)
+                        val step2 = OneOf.Second(step1)
+                        step2
+                    }
+                    else -> TODO("implement body")
+                }
+                step4
+            }
+        }
+}
+```
+
+`invoke` is an expression body (`= ...`) built only from these nodes:
+
+1. **Port call**: `port(x)` where `port` is a constructor `val` of type `Action<In, Out>`.
+2. **Sequence**: `run { val step1 = ...; val step2 = ...; step2 }`. Every statement but the last is a
+   `val`, and the block ends with the name of its last `val`. No bare statements, no `return`.
+3. **Implicit input**: a step's input is the previous step's value. The first step of a block reads
+   the enclosing input: `input` at the top of `invoke`, `state` inside a loop step, `branch` inside
+   a `when` arm. A port call, a constructor, a loop's initial value and a `when` subject must pass
+   exactly that value. To feed an earlier value, re-read it as a step of its own (`val step2 = state`)
+   and pass that.
+4. **Ref**: `val stepN = name` re-reads a value already in scope (`state`, `branch`, `input`, an
+   earlier step).
+5. **Pair**: `a.to(b)`, a dot call. Never infix `a to b`.
+6. **Branch**: `when (val branch = previous) { is CaseA -> ...; is CaseB -> ...; else -> TODO("implement body") }`
+   over a sealed type. Bind the subject to `branch`, one `is` check per arm, each arm a single
+   expression (a port call or `run { }`), and the trailing `else -> TODO(...)`.
+7. **Construct**: a one-argument constructor call such as `OneOf.First(x)`.
+8. **Library nodes** (call the `palette` tool for what the classpath offers):
+   - `updateLoopUntil(previous) { state -> ... }`: a loop with state. The step lambda's parameter is
+     named `state`, its body is one expression (usually `run { }`), and each step ends in
+     `OneOf.First(nextState)` to loop again or `OneOf.Second(result)` to exit.
+   - `whileActive { ... }`: repeats its block until the coroutine is cancelled.
+
+Not in the shape: `if`, operators (`==`, `+`, `!`), property access (`x.name`), method calls on
+values, literals, lambdas other than the ones above, `try`. Each of those is logic, so it goes into
+a port: a small `Action` of its own (a pure function is an `Action` too), passed in through the
+constructor and wired in the assembly. Imports are fine (`updateLoopUntil(...)` reads the same as
+`com.genovich.components.updateLoopUntil(...)`), and backticks and `@Node`/`@Diagram` are optional.
+
+## T-functions
+
+A port is a T-function when the assembly gives it a default of
+`com.genovich.components.Show(uiStateFlow.<port>Flow)`: calling it publishes a `UiState(input,
+callback)` to the UI and suspends until the UI calls back. Ports without a default are plain
+dependencies (pure logic, repositories, network) that the caller provides. Decide which ports are
+T-functions and pass them to `generate`.
+
+## Workflow
+
+1. Write the domain types and the `Action` class in the shape above.
+2. Every save runs the edit hook. If it reports problems, fix them: each one has a file, line and a
+   hint. Compiler errors come first, since an unresolved call also fails the shape.
+3. Call the `parse` tool to confirm the engine reads the flow you meant (ports, T-functions, outline).
+4. Call `generate` with `class` and `t_functions` and `write: true` to write `<Name>Assembly.kt` and
+   `<Name>UiStateFlow.kt` next to the class. It never rewrites the class file.
+5. Build and run the project's tests (`./gradlew test`, or the project's own command).
+6. Call `show_flow` and give the user the HTML file it wrote, so they can review the flow.
+
+## Limits of this version
+
+- Port types come from structural inference: `generate` writes `Input`, `T1`...`Tn` type
+  parameters, so its assembly fits a class declared with type parameters in that form, as above.
+  A class with concrete types (`Action<Unit, Int>`) parses and checks, but write its assembly by
+  hand, following the generated one.
+- Only the grammar above is read. Code outside it is not wrong Kotlin, it just has no diagram.
+- Android projects resolve through the Gradle init script; multi-module apps are untested.

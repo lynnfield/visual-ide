@@ -4,27 +4,65 @@ import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.graph.FlowGraph
 import com.genovich.visualide.graph.GraphJson
 import java.io.File
+import java.io.FileDescriptor
+import java.io.FileOutputStream
+import java.io.PrintStream
 import java.nio.file.Paths
 import kotlin.system.exitProcess
 
+/** The engine's version, from the jar manifest (`dev` when run from classes). */
+val VERSION: String = McpServer::class.java.`package`?.implementationVersion ?: "dev"
+
+/** `check` found problems: distinct from 1, a crash, so the hook can tell them apart. */
+const val EXIT_PROBLEMS = 3
+
 /**
- * `visual-ide-engine <gradle project dir> [extra source root …]`: opens the project headless and
- * prints what the engine sees — each `Action` class's diagram shape, ports, T-functions and drift,
- * the compiler's errors, and the palette. A smoke test for M2; M3 puts an MCP server here.
- *
- * `visual-ide-engine --graph <gradle project dir> [extra source root …]` prints the graph JSON
- * (`docs/graph-json.md`) instead: what the standalone viewer (`viewer/`) shows.
+ * - `visual-ide-engine mcp`: the Claude plugin's MCP server on stdio ([McpServer]).
+ * - `visual-ide-engine check [--focus <file>] <path>`: the edit hook's check ([Checker]) of the
+ *   Gradle project at or above `path`; exits [EXIT_PROBLEMS] when it finds any.
+ * - `visual-ide-engine <gradle project dir> [extra source root …]`: opens the project headless and
+ *   prints what the engine sees — each `Action` class's diagram shape, ports, T-functions and drift,
+ *   the compiler's errors, and the palette.
+ * - `visual-ide-engine --graph <gradle project dir> [extra source root …]` prints the graph JSON
+ *   (`docs/graph-json.md`) instead: what the standalone viewer (`viewer/`) shows.
  */
 fun main(args: Array<String>) {
     val status = try {
-        run(args)
-        0
+        when (args.firstOrNull()) {
+            "--version" -> println(VERSION).let { 0 }
+            "mcp" -> mcp()
+            "check" -> check(args.drop(1))
+            else -> run(args).let { 0 }
+        }
     } catch (t: Throwable) {
         t.printStackTrace()
         1
     }
     // The standalone IntelliJ core leaves non-daemon pool threads behind.
     exitProcess(status)
+}
+
+private fun mcp(): Int {
+    val protocol = PrintStream(FileOutputStream(FileDescriptor.out), true, Charsets.UTF_8)
+    // Nothing but protocol messages may reach stdout: anything the Analysis API logs goes to stderr.
+    System.setOut(System.err)
+    val directory = (System.getenv("CLAUDE_PROJECT_DIR") ?: System.getProperty("user.dir")).let { Paths.get(it).toAbsolutePath() }
+    val cache = ClasspathCache.default()
+    McpServer(System.`in`.bufferedReader(Charsets.UTF_8), protocol, directory) { root -> StandaloneProject.open(cache.read(root)) }.run()
+    return 0
+}
+
+private fun check(args: List<String>): Int {
+    val focusAt = args.indexOf("--focus")
+    val focus = if (focusAt >= 0) Paths.get(args[focusAt + 1]).toAbsolutePath().normalize() else null
+    val positional = if (focusAt >= 0) args.filterIndexed { index, _ -> index != focusAt && index != focusAt + 1 } else args
+    val target = positional.firstOrNull()?.let { Paths.get(it) } ?: focus ?: error("usage: visual-ide-engine check [--focus <file>] <path>")
+    val root = GradleRoot.of(target) ?: error("no Gradle project at or above $target")
+    val report = StandaloneProject.open(ClasspathCache.default().read(root)).use { project ->
+        Checker.check(project, root.toPath(), focus)
+    }
+    println(report.format())
+    return if (report.ok) 0 else EXIT_PROBLEMS
 }
 
 private fun run(arguments: Array<String>) {

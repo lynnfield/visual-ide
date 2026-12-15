@@ -38,6 +38,7 @@ import org.jetbrains.uast.ULocalVariable
 import org.jetbrains.uast.UMethod
 import org.jetbrains.uast.UQualifiedReferenceExpression
 import org.jetbrains.uast.UReturnExpression
+import org.jetbrains.uast.UPolyadicExpression
 import org.jetbrains.uast.USwitchClauseExpressionWithBody
 import org.jetbrains.uast.USwitchExpression
 import org.jetbrains.uast.UYieldExpression
@@ -158,6 +159,10 @@ object KotlinAnalysis {
                         },
                 )
             }
+
+            // An infix call or an operator has no shape in the IR: left unresolved so no node
+            // accepts it. `a to b` resolves to `kotlin.to` and would otherwise read as `Ref("to")`.
+            is UPolyadicExpression -> Reference(sourceText = sourceText, resolvedName = null, resolvedQualifiedName = null)
 
             else -> Reference(
                 sourceText = sourceText,

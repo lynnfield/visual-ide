@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Runs the Visual IDE engine (engine-standalone: a JVM app, ~90 MB of jars), first fetching the
+# release pinned in ./engine-version into the plugin's data directory. Needs Java 21+ (JAVA_HOME or
+# `java` on PATH). Where it comes from, first match wins:
+#   1. $VISUAL_IDE_ENGINE_HOME  (an unpacked distribution, e.g. engine-standalone/build/install/visual-ide-engine)
+#   2. the repo checkout this plugin sits in, when it has been built (`./gradlew installDist` in engine-standalone)
+#   3. $CLAUDE_PLUGIN_DATA/engine-<version>, downloaded from the GitHub release `engine-v<version>`
+# `engine install` only makes sure (3) is there. $VISUAL_IDE_ENGINE_URL replaces the release's base URL
+# (a mirror; the release must hold visual-ide-engine-<version>.tar.gz and, optionally, its .sha256).
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+version="$(tr -d '[:space:]' < "$here/engine-version")"
+repo="lynnfield/visual-ide"
+
+if [[ -n "${VISUAL_IDE_ENGINE_HOME:-}" && "${1:-}" != "install" ]]; then
+  exec "$VISUAL_IDE_ENGINE_HOME/bin/visual-ide-engine" "$@"
+fi
+checkout="$here/../../engine-standalone/build/install/visual-ide-engine"
+if [[ -x "$checkout/bin/visual-ide-engine" && "${1:-}" != "install" ]]; then
+  exec "$checkout/bin/visual-ide-engine" "$@"
+fi
+
+data="${CLAUDE_PLUGIN_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/visual-ide}"
+home="$data/engine-$version"
+export VISUAL_IDE_CACHE="${VISUAL_IDE_CACHE:-$data/cache}"
+
+say() { printf 'visual-ide: %s\n' "$*" >&2; }
+
+java_ok() {
+  local java="java"
+  [[ -n "${JAVA_HOME:-}" ]] && java="$JAVA_HOME/bin/java"
+  local line major
+  line="$("$java" -version 2>&1 | grep -m1 -i 'version' || true)"
+  major="$(printf '%s' "$line" | sed -n 's/.*version "\([0-9]*\).*/\1/p')"
+  [[ -n "$major" && "$major" -ge 21 ]]
+}
+
+fetch() { # url file
+  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"
+  elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
+  else say "needs curl or wget to download the engine"; return 1; fi
+}
+
+install_engine() {
+  [[ -x "$home/bin/visual-ide-engine" ]] && return 0
+  mkdir -p "$data"
+  local lock="$data/.install-$version.lock" waited=0
+  # The MCP server, the hook and the session-start prefetch can all get here at once.
+  until mkdir "$lock" 2>/dev/null; do
+    sleep 1; waited=$((waited + 1))
+    [[ -x "$home/bin/visual-ide-engine" ]] && return 0
+    if (( waited > 300 )); then rmdir "$lock" 2>/dev/null || true; fi
+  done
+  trap 'rm -rf "$lock"' RETURN
+  [[ -x "$home/bin/visual-ide-engine" ]] && return 0
+
+  java_ok || say "warning: the engine needs Java 21 or newer (set JAVA_HOME); found: $( (${JAVA_HOME:+$JAVA_HOME/bin/}java -version 2>&1 || echo none) | head -1)"
+  local name="visual-ide-engine-$version"
+  local base="${VISUAL_IDE_ENGINE_URL:-https://github.com/$repo/releases/download/engine-v$version}"
+  local url="$base/$name.tar.gz"
+  local tmp; tmp="$(mktemp -d "$data/.download.XXXXXX")"
+  say "downloading the engine $version (~90 MB, once) from $url"
+  if ! fetch "$url" "$tmp/$name.tar.gz"; then
+    rm -rf "$tmp"
+    say "could not download $url"
+    say "build it instead: cd engine-standalone && ./gradlew installDist, then set VISUAL_IDE_ENGINE_HOME to engine-standalone/build/install/visual-ide-engine"
+    return 1
+  fi
+  if fetch "$url.sha256" "$tmp/$name.tar.gz.sha256" 2>/dev/null; then
+    local expected actual
+    expected="$(cut -d' ' -f1 < "$tmp/$name.tar.gz.sha256")"
+    if command -v sha256sum >/dev/null 2>&1; then actual="$(sha256sum "$tmp/$name.tar.gz" | cut -d' ' -f1)"
+    else actual="$(shasum -a 256 "$tmp/$name.tar.gz" | cut -d' ' -f1)"; fi
+    if [[ "$expected" != "$actual" ]]; then rm -rf "$tmp"; say "checksum mismatch for $url"; return 1; fi
+  fi
+  tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
+  rm -rf "$home"
+  mv "$tmp/$name" "$home"
+  rm -rf "$tmp"
+  say "engine installed in $home"
+}
+
+if [[ "${1:-}" == "install" ]]; then
+  install_engine
+  exit $?
+fi
+install_engine
+exec "$home/bin/visual-ide-engine" "$@"

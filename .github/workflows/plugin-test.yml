@@ -45,6 +45,35 @@ jobs:
           node viewer/embed.mjs viewer/examples/guess-game.graph.json viewer/examples/guess-game.html
           git diff --exit-code -- viewer/examples
 
+      # The Claude plugin (M3): its edit hook, run the way Claude Code runs it, passes the demo
+      # project and sends a shape problem back (exit 2) once GuessGame's pair is written infix.
+      - name: Run the plugin's edit hook on the demo
+        run: |
+          payload() { printf '{"tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$1"; }
+          file="$PWD/demo/GuessGameDemo/src/main/kotlin/specimen/GuessGame.kt"
+          payload "$file" | claude-plugin/scripts/check-edit
+          cp "$file" /tmp/GuessGame.kt
+          sed -i 's/val step2 = state.to(step1)/val step2 = state to step1/' "$file"
+          set +e
+          payload "$file" | claude-plugin/scripts/check-edit 2> /tmp/hook.err
+          status=$?
+          set -e
+          cp /tmp/GuessGame.kt "$file"
+          cat /tmp/hook.err
+          test "$status" -eq 2
+          grep -q 'write the pair as a dot call, `state.to(step1)`' /tmp/hook.err
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The plugin and the marketplace load: manifests, hooks, MCP config, skill.
+      - name: Validate the Claude plugin and marketplace
+        run: |
+          npm install -g @anthropic-ai/claude-code
+          claude plugin validate --strict ./claude-plugin
+          claude plugin validate --strict .
+
       # The milestone's acceptance check: the plugin-generated GuessGame runs on the real
       # components library and ends on the winning guess.
       - name: Play the generated GuessGame to a win
