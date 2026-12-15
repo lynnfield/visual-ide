@@ -1,0 +1,112 @@
+package com.genovich.visualide.graph
+
+/**
+ * Writes a [FlowGraph] as JSON (`docs/graph-json.md`). By hand, because the engine depends on
+ * nothing but the stdlib; the shape is small and fixed.
+ */
+object GraphJson {
+
+    fun write(graph: FlowGraph, pretty: Boolean = true): String =
+        Writer(pretty).apply { value(graph.toJson()) }.toString()
+
+    private fun FlowGraph.toJson(): Map<String, Any?> = linkedMapOf(
+        "format" to FlowGraph.FORMAT,
+        "version" to FlowGraph.VERSION,
+        "definitions" to definitions.map { it.toJson() },
+        "palette" to palette?.let { linkedMapOf("scopes" to it.scopes, "loops" to it.loops) },
+    )
+
+    private fun FlowGraph.Definition.toJson(): Map<String, Any?> = linkedMapOf(
+        "name" to name,
+        "file" to file,
+        "drifted" to drifted,
+        "error" to error,
+        "typeParameters" to typeParameters,
+        "inputType" to inputType,
+        "outputType" to outputType,
+        "ports" to ports.map {
+            linkedMapOf(
+                "name" to it.name,
+                "inputType" to it.inputType,
+                "outputType" to it.outputType,
+                "tFunction" to it.tFunction,
+                "default" to it.default,
+            )
+        },
+        "root" to root,
+        "nodes" to nodes.map {
+            linkedMapOf(
+                "id" to it.id,
+                "kind" to it.kind,
+                "label" to it.label,
+                "parent" to it.parent,
+                "slot" to it.slot,
+                "children" to it.children,
+                "attrs" to it.attrs,
+            )
+        },
+        "edges" to edges.map {
+            linkedMapOf("from" to it.from, "to" to it.to, "kind" to it.kind, "label" to it.label)
+        },
+        "code" to code,
+    )
+
+    private class Writer(private val pretty: Boolean) {
+        private val out = StringBuilder()
+        private var depth = 0
+
+        override fun toString() = out.toString()
+
+        fun value(v: Any?) {
+            when (v) {
+                null -> out.append("null")
+                is Boolean, is Int -> out.append(v.toString())
+                is String -> string(v)
+                is Map<*, *> -> container('{', '}', v.entries.toList()) { (k, value) ->
+                    string(k.toString()); out.append(if (pretty) ": " else ":"); value(value)
+                }
+                is List<*> -> container('[', ']', v) { value(it) }
+                else -> error("not JSON: ${v::class}")
+            }
+        }
+
+        private fun <T> container(open: Char, close: Char, items: List<T>, item: (T) -> Unit) {
+            out.append(open)
+            if (items.isEmpty()) {
+                out.append(close); return
+            }
+            // Short scalar lists stay on one line: they read better and diff the same.
+            val inline = !pretty || items.all { it == null || it is String || it is Boolean || it is Int } && items.size <= 8
+            depth++
+            items.forEachIndexed { i, it ->
+                if (i > 0) out.append(',')
+                if (!inline) newline() else if (i > 0 && pretty) out.append(' ')
+                item(it)
+            }
+            depth--
+            if (!inline) newline()
+            out.append(close)
+        }
+
+        private fun newline() {
+            out.append('\n')
+            repeat(depth) { out.append("  ") }
+        }
+
+        private fun string(s: String) {
+            out.append('"')
+            for (c in s) when {
+                c == '"' -> out.append("\\\"")
+                c == '\\' -> out.append("\\\\")
+                c == '\n' -> out.append("\\n")
+                c == '\r' -> out.append("\\r")
+                c == '\t' -> out.append("\\t")
+                // `<` too, so the JSON can sit inside an HTML <script> without closing it.
+                c == '<' -> out.append("\\u003c")
+                c < ' ' -> out.append("\\u%04x".format(c.code))
+                else -> out.append(c)
+            }
+            out.append('"')
+        }
+    }
+}
