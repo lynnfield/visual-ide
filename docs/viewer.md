@@ -8,10 +8,11 @@ and to this page, not a second renderer.
 
 ## What it shows
 
-- The definition as nested boxes: a sequence stacks its steps with arrows, a `when` fans out into
-  one column per case, a loop or scope frames its body (a loop gets a dashed "again" arrow back to
-  the top), a pair shows its two values side by side. Entry (`input: Input`) and exit (`→ T3`)
-  pills bracket it.
+- The definition as nested boxes, **left to right** by default: a sequence runs its steps across
+  with arrows, a `when` fans out into one row per case, a loop or scope frames its body (a loop gets
+  a dashed "again" arrow under it, back to the start), a pair stacks its two values. Entry
+  (`input: Input`) and exit (`→ T3`) pills bracket it. "Top to bottom" (or `d`) switches to the
+  transposed layout; the choice is remembered in the browser when storage is available.
 - **T-functions**, the points where the logic hands control to the outside world, are the visual
   anchor: orange boxes with a `T` gate and an "outside" tag, listed with a badge in the ports panel.
   "T-functions only" dims everything else; a folded box that hides T-functions still shows how many.
@@ -22,7 +23,7 @@ and to this page, not a second renderer.
   `Ref` reads, who reads a step). With nothing selected: file, signature, drift and parse errors,
   ports, the generated Kotlin (function, assembly, UI state flow), and the classpath's palette.
 - Pan (drag, two-finger scroll), zoom (wheel, pinch, `+`/`-`), fit (`f`), fold a box (double-click),
-  `t` and `v` toggle the two filters, `Esc` deselects. Light and dark follow the system.
+  `t` and `v` toggle the two filters, `d` the direction, `Esc` deselects. Light and dark follow the system.
 
 ## What it accepts
 

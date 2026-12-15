@@ -125,6 +125,7 @@
     <span class="spacer"></span>
     <button id="effects" aria-pressed="false" title="Dim everything but the T-functions (t)">T-functions only</button>
     <button id="values" aria-pressed="false" title="Show every value link (v)">Value links</button>
+    <button id="dir" title="Switch between left-to-right and top-to-bottom (d)">Top to bottom</button>
     <button id="zoomOut" title="Zoom out (-)">−</button>
     <button id="zoomIn" title="Zoom in (+)">+</button>
     <button id="fit" title="Fit (f)">Fit</button>
@@ -176,6 +177,7 @@
     allValues: false,
     view: { x: 0, y: 0, k: 1 },
     codeTab: "function",
+    dir: (() => { try { return localStorage.getItem("visual-ide.dir") || "LR"; } catch (e) { return "LR"; } })(),
   };
   const els = new Map();  // id -> rendered <g>
   const listeners = [];   // VisualIde.onSelect callbacks
@@ -205,8 +207,9 @@
   }
 
   // ---- layout --------------------------------------------------------------------------------
-  // Nested boxes: a sequence stacks its steps, a branch puts its cases side by side, a loop or
-  // scope frames its body. Deterministic, so the same graph always looks the same.
+  // Nested boxes, in either direction. Left to right (the default): a sequence runs its steps
+  // across, a branch stacks its cases, a loop's "again" arrow runs under its body. Top to bottom:
+  // the transpose. Deterministic, so the same graph always looks the same.
   const PAD = 12, GAP = 24, HEAD = 30, GUTTER = 28, CASE = 22;
   const ctx = document.createElement("canvas").getContext("2d");
   function textWidth(s, font) { ctx.font = font; return ctx.measureText(s).width; }
@@ -216,6 +219,10 @@
   const isContainer = (n) => ["Passing", "Tuple", "Branch", "StateLoop", "ScopeCall"].includes(n.kind);
   const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple"); };
   const caseName = (slot) => (slot || "").replace(/^case /, "").split(".").pop();
+  const LR = () => state.dir === "LR";
+  const PILL = 150;  // the `when (branch)` pill
+  const sum = (xs) => xs.reduce((a, b) => a + b, 0);
+  const max = (xs) => Math.max(0, ...xs);
 
   function measure(n) {
     if (isContainer(n) && state.collapsed.has(n.id)) {
@@ -231,22 +238,29 @@
       case "Passing": {
         const cs = kids(n).map(measure);
         const f = framedPassing(n) ? PAD : 0;
+        if (LR()) return n.size = { w: sum(cs.map((c) => c.w)) + GAP * Math.max(0, cs.length - 1) + 2 * f,
+          h: Math.max(40, max(cs.map((c) => c.h))) + 2 * f + (f ? 14 : 0) };
         return n.size = { w: Math.max(80, ...cs.map((c) => c.w)) + 2 * f,
           h: cs.reduce((a, c) => a + c.h, 0) + GAP * Math.max(0, cs.length - 1) + 2 * f + (f ? 14 : 0) };
       }
       case "Tuple": {
         const cs = kids(n).map(measure);
+        if (LR()) return n.size = { w: Math.max(max(cs.map((c) => c.w)), 130) + 2 * PAD,
+          h: sum(cs.map((c) => c.h)) + GAP * Math.max(0, cs.length - 1) + HEAD + PAD };
         return n.size = { w: cs.reduce((a, c) => a + c.w, 0) + GAP * Math.max(0, cs.length - 1) + 2 * PAD,
           h: Math.max(0, ...cs.map((c) => c.h)) + HEAD + PAD };
       }
       case "Branch": {
         const cs = kids(n).map(measure);
         const cols = cs.map((c, i) => Math.max(c.w, textWidth(caseName(kids(n)[i].slot), MONO) + 16));
+        if (LR()) return n.size = { w: 2 * PAD + PILL + 2 * GAP + max(cols),
+          h: Math.max(46, sum(cs.map((c) => c.h + CASE)) + GAP * Math.max(0, cs.length - 1)) + 2 * PAD, cols };
         return n.size = { w: Math.max(160, cols.reduce((a, c) => a + c, 0) + GAP * Math.max(0, cs.length - 1)) + 2 * PAD,
           h: 40 + GAP + CASE + Math.max(0, ...cs.map((c) => c.h)) + PAD, cols };
       }
       case "StateLoop": case "ScopeCall": {
         const c = kids(n)[0]; const s = c ? measure(c) : { w: 90, h: 32 };
+        if (LR()) return n.size = { w: Math.max(s.w + 2 * PAD + 2 * GAP, textWidth(headOf(n), MONO) + 40), h: s.h + HEAD + 8 + GUTTER + PAD / 2 };
         return n.size = { w: Math.max(s.w + 2 * PAD + GUTTER, textWidth(headOf(n), MONO) + 40), h: s.h + HEAD + 8 + PAD };
       }
       default: return n.size = { w: 90, h: 32 };
@@ -260,16 +274,39 @@
     switch (n.kind) {
       case "Passing": {
         const f = framedPassing(n) ? PAD : 0;
+        if (LR()) {
+          const top = y + f + (f ? 14 : 0), inner = n.size.h - 2 * f - (f ? 14 : 0);
+          n.mid = top + inner / 2;
+          let cx = x + f;
+          cs.forEach((c) => { place(c, cx, top + (inner - c.size.h) / 2); cx += c.size.w + GAP; });
+          break;
+        }
         let cy = y + f + (f ? 14 : 0);
         cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
         break;
       }
       case "Tuple": {
+        if (LR()) {
+          let cy = y + HEAD;
+          cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
+          break;
+        }
         let cx = x + PAD;
         cs.forEach((c) => { place(c, cx, y + HEAD); cx += c.size.w + GAP; });
         break;
       }
       case "Branch": {
+        n.pill = LR() ? { x: x + PAD, y: y + n.size.h / 2 - 15 } : { x: x + n.size.w / 2 - PILL / 2, y: y + 8 };
+        if (LR()) {
+          let cy = y + PAD;
+          const left = x + PAD + PILL + 2 * GAP;
+          cs.forEach((c) => {
+            c.colX = left; c.rowY = cy;
+            place(c, left, cy + CASE);
+            cy += CASE + c.size.h + GAP;
+          });
+          break;
+        }
         const total = n.size.cols.reduce((a, c) => a + c, 0) + GAP * Math.max(0, cs.length - 1);
         let cx = x + (n.size.w - total) / 2;
         cs.forEach((c, i) => {
@@ -281,7 +318,8 @@
         break;
       }
       case "StateLoop": case "ScopeCall":
-        if (cs[0]) place(cs[0], x + GUTTER + PAD + (n.size.w - GUTTER - 2 * PAD - cs[0].size.w) / 2, y + HEAD + 8);
+        if (cs[0] && LR()) place(cs[0], x + (n.size.w - cs[0].size.w) / 2, y + HEAD + 8);
+        else if (cs[0]) place(cs[0], x + GUTTER + PAD + (n.size.w - GUTTER - 2 * PAD - cs[0].size.w) / 2, y + HEAD + 8);
         break;
     }
   }
@@ -319,24 +357,36 @@
     // Entry and exit pills: the definition's own input and output.
     const inLabel = `input: ${def.inputType}`, outLabel = `→ ${def.outputType}`;
     const inW = textWidth(inLabel, MONO) + 30, outW = textWidth(outLabel, MONO) + 30;
-    let w = Math.max(inW, outW), h = 30;
-    if (root) { measure(root); w = Math.max(w, root.size.w); }
-    const entry = { id: "input", kind: "Endpoint", label: inLabel, x: (w - inW) / 2, y: 0, size: { w: inW, h: 30 } };
-    drawLeaf(entry, layers.nodes, "endpoint");
-    let y = 30 + GAP;
-    if (root) {
-      place(root, (w - root.size.w) / 2, y);
-      draw(root);
-      arrow(layers.edges, `M${w / 2},30 V${y - 2}`);
-      y += root.size.h + GAP;
-      arrow(layers.edges, `M${w / 2},${y - GAP} V${y - 2}`);
+    const body = root ? (measure(root), root.size)
+      : { w: 140, h: 34, todo: true };
+    const placeBody = (x, y) => {
+      if (root) { place(root, x, y); draw(root); return; }
+      const todo = { id: "_empty", kind: "Todo", label: def.error ? "does not parse" : "TODO", x, y, size: { w: 140, h: 34 } };
+      drawLeaf(todo, layers.nodes, "todo");
+    };
+    if (LR()) {
+      const h = Math.max(30, body.h), mid = h / 2;
+      drawLeaf({ id: "input", kind: "Endpoint", label: inLabel, x: 0, y: mid - 15, size: { w: inW, h: 30 } }, layers.nodes, "endpoint");
+      const bx = inW + GAP;
+      placeBody(bx, mid - body.h / 2);
+      const ox = bx + body.w + GAP;
+      arrow(layers.edges, `M${inW},${mid} H${bx - 2}`);
+      arrow(layers.edges, `M${bx + body.w},${mid} H${ox - 2}`);
+      drawLeaf({ id: "output", kind: "Endpoint", label: outLabel, x: ox, y: mid - 15, size: { w: outW, h: 30 } }, layers.nodes, "endpoint");
+      state.bounds = { w: ox + outW, h };
+      state.inputAnchor = { x: inW, y: mid };
     } else {
-      const todo = { id: "_empty", kind: "Todo", label: def.error ? "does not parse" : "TODO", x: (w - 140) / 2, y, size: { w: 140, h: 34 } };
-      drawLeaf(todo, layers.nodes, "todo"); y += 34 + GAP;
+      const w = Math.max(inW, outW, body.w);
+      drawLeaf({ id: "input", kind: "Endpoint", label: inLabel, x: (w - inW) / 2, y: 0, size: { w: inW, h: 30 } }, layers.nodes, "endpoint");
+      const by = 30 + GAP;
+      placeBody((w - body.w) / 2, by);
+      const oy = by + body.h + GAP;
+      arrow(layers.edges, `M${w / 2},30 V${by - 2}`);
+      arrow(layers.edges, `M${w / 2},${by + body.h} V${oy - 2}`);
+      drawLeaf({ id: "output", kind: "Endpoint", label: outLabel, x: (w - outW) / 2, y: oy, size: { w: outW, h: 30 } }, layers.nodes, "endpoint");
+      state.bounds = { w, h: oy + 30 };
+      state.inputAnchor = { x: w / 2, y: 30 };
     }
-    const exit = { id: "output", kind: "Endpoint", label: outLabel, x: (w - outW) / 2, y, size: { w: outW, h: 30 } };
-    drawLeaf(exit, layers.nodes, "endpoint");
-    state.bounds = { w, h: y + 30 };
 
     for (const e of def.edges) if (e.kind === "value") drawValue(e);
     applyHighlights();
@@ -372,7 +422,8 @@
         cs.forEach(draw);
         for (let i = 1; i < cs.length; i++) {
           const a = cs[i - 1], b = cs[i], x = n.x + n.size.w / 2;
-          arrow(layers.edges, `M${x},${a.y + a.size.h} V${b.y - 2}`);
+          if (LR()) arrow(layers.edges, `M${a.x + a.size.w},${n.mid} H${b.x - 2}`);
+          else arrow(layers.edges, `M${x},${a.y + a.size.h} V${b.y - 2}`);
         }
         return;
       }
@@ -382,11 +433,20 @@
       }
       case "Branch": {
         const g = frame(n, "");
-        const dx = n.x + n.size.w / 2, dw = 150, dy = n.y + 8;
+        const px = n.pill.x, py = n.pill.y, dx = px + PILL / 2, dy = py;
         const hdr = el("g", { class: "node", "data-id": n.id }, layers.nodes);
-        el("rect", { class: "box", x: dx - dw / 2, y: dy, width: dw, height: 30, rx: 15 }, hdr);
+        el("rect", { class: "box", x: px, y: py, width: PILL, height: 30, rx: 15 }, hdr);
         text(hdr, dx, dy + 15, "when (branch)");
         hook(hdr, n); els.set(n.id, g);
+        if (LR()) {
+          cs.forEach((c) => {
+            const cy = c.y + c.size.h / 2, fork = px + PILL + GAP;
+            arrow(layers.edges, `M${px + PILL},${py + 15} H${fork} V${cy} H${c.x - 2}`);
+            text(layers.edges, c.x, c.rowY + CASE / 2, `is ${caseName(c.slot)}`, "case", "start");
+            draw(c);
+          });
+          return;
+        }
         cs.forEach((c) => {
           const cx = c.colX + c.colW / 2, top = n.y + 40 + GAP;
           arrow(layers.edges, `M${dx},${dy + 30} V${dy + 30 + GAP / 2} H${cx} V${top - 2}`);
@@ -400,7 +460,12 @@
         const c = cs[0];
         if (c) {
           draw(c);
-          if (n.kind === "StateLoop" || n.attrs.returns === "Nothing") {
+          if ((n.kind === "StateLoop" || n.attrs.returns === "Nothing") && LR()) {
+            // The loop-back: from the end of the body, under it, back to its start.
+            const bottom = c.y + c.size.h, gy = bottom + GUTTER / 2 + 2;
+            arrow(layers.edges, `M${c.x + c.size.w - 10},${bottom + 2} V${gy} H${c.x + 10} V${bottom + 4}`, "loop");
+            text(layers.edges, c.x + c.size.w / 2, gy + 9, n.kind === "StateLoop" ? "again" : "repeat", "loopLabel");
+          } else if (n.kind === "StateLoop" || n.attrs.returns === "Nothing") {
             // The loop-back: from the bottom of the body up to its top, in the left gutter.
             const x = n.x + GUTTER / 2 + 4, top = c.y, bottom = c.y + c.size.h;
             arrow(layers.edges, `M${c.x - 4},${bottom - 8} H${x} V${top + 8} H${c.x - 4}`, "loop");
@@ -434,11 +499,11 @@
   }
 
   function anchorOf(id) {
-    if (id === "input") return { x: state.bounds.w / 2, y: 30 };
+    if (id === "input") return state.inputAnchor;
     const n = state.nodes.get(id);
     if (!n || n.x === undefined) return null;
     if (n.kind === "StateLoop") return { x: n.x + 14, y: n.y + 15 };  // binds `state`: its header
-    if (n.kind === "Branch") return { x: n.x + n.size.w / 2 + 75, y: n.y + 23 };
+    if (n.kind === "Branch" && n.pill) return { x: n.pill.x + PILL, y: n.pill.y + 15 };
     return { x: n.x + n.size.w, y: n.y + n.size.h / 2 };
   }
 
@@ -667,6 +732,14 @@
 
   // ---- toolbar, keys, files -----------------------------------------------------------------
   $("fit").onclick = fit;
+  function setDir(dir) {
+    state.dir = dir;
+    try { localStorage.setItem("visual-ide.dir", dir); } catch (e) { /* no storage: the default next time */ }
+    $("dir").textContent = dir === "LR" ? "Top to bottom" : "Left to right";
+    if (state.def) { render(); fit(); }
+  }
+  $("dir").onclick = () => setDir(state.dir === "LR" ? "TB" : "LR");
+  setDir(state.dir);
   $("zoomIn").onclick = () => zoomCenter(1.25);
   $("zoomOut").onclick = () => zoomCenter(0.8);
   $("effects").onclick = () => { state.effectsOnly = !state.effectsOnly; $("effects").setAttribute("aria-pressed", state.effectsOnly); applyHighlights(); };
@@ -683,6 +756,7 @@
     else if (e.key === "-") zoomCenter(0.8);
     else if (e.key === "t") $("effects").click();
     else if (e.key === "v") $("values").click();
+    else if (e.key === "d") $("dir").click();
     else if (e.key === "Escape") select(null);
   });
   function tryLoad(textOrObj) {
