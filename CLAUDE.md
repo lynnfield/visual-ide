@@ -64,6 +64,10 @@ question — before grepping or reading files blind:
 
 - **`docs/spike-headless-parse.md`** — the M2 spike: the engine on the standalone Kotlin Analysis
   API, classpath from Gradle (JVM and Android), import tolerance, and the engine couplings M2 removed.
+- **`docs/graph-json.md`** — the engine's graph JSON (`visual-ide.graph` v1, `engine/…/graph/`): a
+  coordinate-free compound graph with structural node ids, what every non-IDE renderer reads.
+- **`docs/viewer.md`** — the standalone HTML flow viewer (`viewer/`): what it shows, the five ways a
+  graph gets in (embedded, MCP Apps, postMessage, JS, file), how it reaches Claude, editing deferred.
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 
@@ -97,6 +101,10 @@ This is a Kotlin Multiplatform Gradle project; the modules with real work in the
   `StandaloneProject` (definitions, palette, compiler errors) and the `visual-ide-engine` CLI. What
   the Claude plugin (M3) runs. `cd engine-standalone && ./gradlew test`. Changes to the IR or a node
   must keep both adapters' tests green.
+- **`viewer/`** — `visual-ide-viewer.html`, one self-contained page (no network, no libraries) that
+  draws the engine's graph JSON; `embed.mjs` bakes a graph into it; `examples/` holds GuessGame's
+  real graph (`visual-ide-engine --graph`), which CI regenerates and diffs. Foundation of M4's
+  `show_flow`. See `docs/viewer.md`.
 - **`annotations/`** — `@Node`/`@Diagram` (package `com.genovich.components`, source retention),
   which generated classes carry but components 0.2.0 doesn't publish yet. The plugin tests attach
   its jar; `demo/GuessGameDemo` compiles its source.

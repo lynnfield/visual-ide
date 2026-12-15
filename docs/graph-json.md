@@ -1,0 +1,63 @@
+# Graph JSON (`visual-ide.graph`, version 1)
+
+What the engine hands to anything that draws a flow outside an IDE: the standalone viewer
+(`viewer/`, `docs/viewer.md`), M4's `show_flow` MCP App, later a WebXR scene. Produced by
+`FlowGraph`/`GraphJson` in `engine/` (`com.genovich.visualide.graph`) and printed by
+`visual-ide-engine --graph <gradle project dir>`. `viewer/examples/guess-game.graph.json` is the real
+output for `demo/GuessGameDemo`.
+
+## Shape
+
+```jsonc
+{
+  "format": "visual-ide.graph",
+  "version": 1,
+  "definitions": [ {
+    "name": "GuessGame",
+    "file": "src/main/kotlin/specimen/GuessGame.kt",   // relative to the project, or null
+    "drifted": false,          // @Diagram checksum doesn't match: the body was hand-edited
+    "error": null,             // why the body didn't parse (then root is null)
+    "typeParameters": ["Input", "T1", "T2", "T3"],
+    "inputType": "Input", "outputType": "T3",
+    "ports": [ { "name": "askGuess", "inputType": "Input", "outputType": "T1",
+                 "tFunction": true, "default": "Show" } ],
+    "root": "0",
+    "nodes": [ { "id": "0.0.1", "kind": "Tuple", "label": "pair", "parent": "0.0",
+                 "slot": "step 2", "children": ["0.0.1.0", "0.0.1.1"], "attrs": {} } ],
+    "edges": [ { "from": "0.0.0", "to": "0.0.1", "kind": "flow", "label": null },
+               { "from": "0", "to": "0.0.1.0", "kind": "value", "label": "state" } ],
+    "code": { "function": "…", "assembly": "…", "uiStateFlow": "…" }
+  } ],
+  "palette": { "scopes": ["com.genovich.components.whileActive"],
+               "loops": ["com.genovich.components.updateLoopUntil"] }
+}
+```
+
+## Rules
+
+- **A compound graph, no coordinates.** Nodes are a flat list; `parent` and the ordered `children`
+  give the nesting, `slot` the role in the parent (`step 2`, `case specimen.TooLow`, `first`,
+  `second`, `body`, `step`). Layout belongs to the renderer, so the same JSON serves a 2D page and a
+  3D scene (the project's VR goal).
+- **Ids are structural paths** from the body root: `0`, `0.0`, `0.0.3.2`. The same code always gives
+  the same ids, so a viewer keeps its selection and folds across reloads, and an edit can name its
+  target (`docs/viewer.md`, "Editing"). An edit that inserts a step renumbers its later siblings;
+  that is acceptable while ids are only used within one graph version.
+- **Kinds** are the engine's nodes: `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`,
+  `StateLoop`, `Construct`, plus `Todo` for an empty branch arm. `attrs` are strings:
+  - `Action`: `port`, `tFunction` (`"true"`/`"false"`).
+  - `Ref`: `name`, `source` (id of the node that binds the name, or `"input"` for the definition's own
+    input).
+  - `Branch`: `case0…caseN` (sealed case FQNs), `binds` (`branch`).
+  - `ScopeCall`: `fqName`, `returns` (`Nothing` or `BlockResult`).
+  - `StateLoop`: `fqName`, `again`, `exit` (the case constructors' FQNs), `binds` (`state`).
+  - `Construct`: `fqName`, and `role` (`again`/`exit`) plus `loop` (the loop's id) inside a loop.
+- **Edges**: `flow` joins consecutive steps of a sequence (a step's result is the next one's input);
+  `value` goes from the node that binds a name (a step, the loop for `state`, the branch for
+  `branch`, `"input"`) to the `Ref` that reads it, labelled with the name. Nesting is not an edge.
+- **T-functions** are marked twice on purpose: on the port (`tFunction`, `default`) and on every
+  `Action` that calls it, so a renderer can draw the boundary without joining tables.
+- **Safe to inline in HTML**: `GraphJson` escapes `<` as `<`, so the JSON can sit inside a
+  `<script>` element as is.
+- **Versioning**: additive changes (new attrs, kinds, keys) keep `version: 1`; a viewer ignores what
+  it doesn't know and draws an unknown kind as a plain box. A breaking change bumps `version`.

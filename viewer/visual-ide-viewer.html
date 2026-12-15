@@ -1,0 +1,734 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visual IDE flow viewer</title>
+<!--
+  Visual IDE flow viewer: one self-contained page (no network, no dependencies) that draws the
+  engine's graph JSON (docs/graph-json.md). It takes a graph in any of these ways (docs/viewer.md):
+    1. embedded:   <script type="application/json" id="visual-ide-graph">…</script> below
+    2. JS:         window.VisualIde.load(graph)
+    3. postMessage {type: "visual-ide.graph", graph} from the embedding page
+    4. MCP Apps:   ui/notifications/tool-result, graph in structuredContent (or structuredContent.graph)
+    5. by hand:    drop or open a .graph.json file, or paste JSON
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #d9d8d2;
+    --frame: #e9e8e2; --frame-ink: #8a897f; --node: #ffffff; --node-line: #b9b8b0;
+    --accent: #3b6fd8; --effect: #c2571a; --effect-bg: #fdf0e7; --again: #3b6fd8; --exit: #2f8a4c;
+    --value: #8b5cf6; --sel: #3b6fd8; --todo: #b0aea5;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b1b1a; --panel: #242423; --ink: #ecebe6; --muted: #a09f98; --line: #3a3a37;
+      --frame: #2c2c2a; --frame-ink: #8d8c84; --node: #2f2f2d; --node-line: #55554f;
+      --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d;
+      --value: #b197fc; --sel: #7aa2ff; --todo: #6f6e68;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.4 var(--sans); }
+  #app { display: grid; grid-template-columns: 1fr 300px; grid-template-rows: auto 1fr; height: 100%; }
+  header { grid-column: 1 / 3; display: flex; gap: 8px; align-items: center; padding: 8px 12px;
+    border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+  header h1 { font-size: 14px; margin: 0 8px 0 0; font-weight: 600; }
+  header .spacer { flex: 1; }
+  button, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tabs { display: flex; gap: 4px; }
+  .tabs button[aria-selected="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #stage { position: relative; overflow: hidden; touch-action: none; cursor: grab; }
+  #stage.panning { cursor: grabbing; }
+  #stage svg { width: 100%; height: 100%; display: block; }
+  #empty { position: absolute; inset: 0; display: none; place-items: center; text-align: center; color: var(--muted); padding: 24px; }
+  #empty.show { display: grid; }
+  #empty code { font-family: var(--mono); }
+  #legend { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 12px; font-size: 11px; color: var(--muted);
+    background: color-mix(in srgb, var(--panel) 85%, transparent); padding: 4px 8px; border-radius: 6px; }
+  #legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  aside { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 12px; }
+  aside h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 14px 0 6px; }
+  aside h2:first-child { margin-top: 0; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; font-family: var(--mono); font-size: 12px; word-break: break-word; }
+  .port { display: flex; flex-direction: column; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; cursor: default; }
+  .port:hover, .port.hot { border-color: var(--accent); }
+  .port.effect { border-left: 4px solid var(--effect); }
+  .port b { font-family: var(--mono); font-weight: 600; }
+  .port span { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .port span.badge, .badge { font: 600 10px var(--sans); color: #fff; }
+  .node:focus { outline: none; }
+  .node:focus-visible rect.box { stroke: var(--sel); stroke-width: 2.5; }
+  .badge { display: inline-block; font: 600 10px var(--sans); padding: 1px 5px; border-radius: 4px; margin-left: 6px;
+    background: var(--effect); color: #fff; vertical-align: 1px; }
+  .badge.warn { background: #b3261e; }
+  pre { font: 11px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; overflow: auto; max-height: 340px; margin: 6px 0 0; white-space: pre; }
+  .error { color: #b3261e; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; }
+  a.link { color: var(--accent); cursor: pointer; text-decoration: underline; }
+  /* diagram */
+  .frame rect.box { fill: var(--frame); stroke: var(--line); }
+  .frame text.head { fill: var(--frame-ink); font: 600 11px var(--sans); }
+  .frame text.sub { fill: var(--frame-ink); font: 11px var(--mono); }
+  .node { cursor: pointer; }
+  .node rect.box { fill: var(--node); stroke: var(--node-line); stroke-width: 1.2; }
+  .node text { fill: var(--ink); font: 13px var(--mono); pointer-events: none; }
+  .node text.small { font: 10px var(--sans); fill: var(--muted); }
+  .node.effect rect.box { fill: var(--effect-bg); stroke: var(--effect); stroke-width: 2; }
+  .node.effect text.tag { fill: var(--effect); font: 700 10px var(--sans); letter-spacing: .05em; }
+  .node.ref rect.box { stroke: var(--value); stroke-dasharray: 3 2; }
+  .node.again rect.box { stroke: var(--again); stroke-width: 1.8; }
+  .node.exit rect.box { stroke: var(--exit); stroke-width: 1.8; }
+  .node.todo rect.box { stroke: var(--todo); stroke-dasharray: 4 3; fill: none; }
+  .node.collapsed rect.box { stroke-width: 2; stroke-dasharray: 6 3; }
+  .node.endpoint rect.box { fill: var(--panel); stroke: var(--muted); }
+  .sel > rect.box, .node.sel rect.box { stroke: var(--sel) !important; stroke-width: 3 !important; }
+  .frame.sel > rect.box { stroke-dasharray: none; }
+  .hot rect.box { stroke: var(--accent) !important; stroke-width: 3 !important; }
+  .dim { opacity: .28; }
+  path.flow { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+  path.loop { fill: none; stroke: var(--again); stroke-width: 1.6; stroke-dasharray: 5 3; }
+  path.value { fill: none; stroke: var(--value); stroke-width: 1.6; stroke-dasharray: 4 3; opacity: 0; transition: opacity .12s; }
+  path.value.show { opacity: .95; }
+  text.edge { fill: var(--muted); font: 10px var(--sans); }
+  text.case { fill: var(--ink); font: 600 11px var(--mono); }
+  text.loopLabel { fill: var(--again); font: 600 10px var(--sans); }
+  .hidden { display: none; }
+  @media (max-width: 720px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr 40%; }
+    aside { border-left: none; border-top: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Visual IDE</h1>
+    <div class="tabs" id="defs" role="tablist" aria-label="Definitions"></div>
+    <span class="spacer"></span>
+    <button id="effects" aria-pressed="false" title="Dim everything but the T-functions (t)">T-functions only</button>
+    <button id="values" aria-pressed="false" title="Show every value link (v)">Value links</button>
+    <button id="zoomOut" title="Zoom out (-)">−</button>
+    <button id="zoomIn" title="Zoom in (+)">+</button>
+    <button id="fit" title="Fit (f)">Fit</button>
+    <button id="open" title="Open a .graph.json file">Open…</button>
+    <input id="file" type="file" accept=".json,application/json" class="hidden">
+  </header>
+  <main id="stage" tabindex="0" aria-label="Flow diagram">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="context-stroke"></path>
+        </marker>
+      </defs>
+      <g id="world"></g>
+    </svg>
+    <div id="empty"><div>
+      <p><b>No graph loaded.</b></p>
+      <p>Drop a <code>.graph.json</code> here, use <b>Open…</b>, or paste the JSON.<br>
+      Make one with <code>visual-ide-engine --graph &lt;project dir&gt;</code>.</p>
+    </div></div>
+    <div id="legend">
+      <span><i style="background:var(--effect)"></i>T-function (talks to the outside)</span>
+      <span><i style="background:var(--again)"></i>loop again</span>
+      <span><i style="background:var(--exit)"></i>exit</span>
+      <span><i style="background:var(--value)"></i>value read</span>
+    </div>
+  </main>
+  <aside id="side" aria-live="polite"></aside>
+</div>
+
+<!-- A host that serves this page with a graph replaces this element's content (docs/viewer.md). -->
+<script type="application/json" id="visual-ide-graph"></script>
+
+<script>
+(() => {
+  "use strict";
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const $ = (id) => document.getElementById(id);
+  const world = $("world"), svg = $("svg"), stage = $("stage"), side = $("side");
+
+  // ---- state ---------------------------------------------------------------------------------
+  const state = {
+    graph: null,          // the whole graph JSON
+    def: null,            // the definition shown
+    nodes: new Map(),     // id -> node
+    selected: null,       // node id, or null for the definition itself
+    collapsed: new Set(), // container ids folded to one box
+    effectsOnly: false,
+    allValues: false,
+    view: { x: 0, y: 0, k: 1 },
+    codeTab: "function",
+  };
+  const els = new Map();  // id -> rendered <g>
+  const listeners = [];   // VisualIde.onSelect callbacks
+
+  // ---- loading -------------------------------------------------------------------------------
+  function load(input) {
+    let graph = typeof input === "string" ? JSON.parse(input) : input;
+    if (graph && graph.graph) graph = graph.graph;                    // {graph: …} wrappers
+    if (graph && !graph.definitions && graph.nodes) graph = { format: "visual-ide.graph", version: 1, definitions: [graph] };
+    if (!graph || !Array.isArray(graph.definitions)) throw new Error("not a visual-ide graph: no definitions");
+    if (graph.version > 1) console.warn("visual-ide viewer: graph version", graph.version, "is newer than this viewer (1)");
+    const keep = state.def && graph.definitions.find((d) => d.name === state.def.name);
+    state.graph = graph;
+    showDefinition(keep || graph.definitions[0], !!keep);
+    return true;
+  }
+
+  function showDefinition(def, keepView) {
+    state.def = def || null;
+    state.nodes = new Map((def ? def.nodes : []).map((n) => [n.id, n]));
+    if (state.selected && !state.nodes.has(state.selected)) state.selected = null;
+    if (!keepView) { state.selected = null; state.collapsed.clear(); }
+    renderTabs();
+    render();
+    if (!keepView) fit();
+    renderSide();
+  }
+
+  // ---- layout --------------------------------------------------------------------------------
+  // Nested boxes: a sequence stacks its steps, a branch puts its cases side by side, a loop or
+  // scope frames its body. Deterministic, so the same graph always looks the same.
+  const PAD = 12, GAP = 24, HEAD = 30, GUTTER = 28, CASE = 22;
+  const ctx = document.createElement("canvas").getContext("2d");
+  function textWidth(s, font) { ctx.font = font; return ctx.measureText(s).width; }
+  const MONO = "13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+  const kids = (n) => n.children.map((c) => state.nodes.get(c)).filter(Boolean);
+  const isContainer = (n) => ["Passing", "Tuple", "Branch", "StateLoop", "ScopeCall"].includes(n.kind);
+  const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple"); };
+  const caseName = (slot) => (slot || "").replace(/^case /, "").split(".").pop();
+
+  function measure(n) {
+    if (isContainer(n) && state.collapsed.has(n.id)) {
+      return n.size = { w: Math.max(170, textWidth(n.label, MONO) + 120), h: 44 };
+    }
+    switch (n.kind) {
+      case "Action": {
+        const eff = n.attrs.tFunction === "true";
+        return n.size = { w: Math.max(120, textWidth(n.label, MONO) + (eff ? 64 : 32)), h: eff ? 46 : 40 };
+      }
+      case "Ref": return n.size = { w: textWidth(n.label, MONO) + 38, h: 28 };
+      case "Construct": return n.size = { w: textWidth(n.label, MONO) + 62, h: 30 };
+      case "Passing": {
+        const cs = kids(n).map(measure);
+        const f = framedPassing(n) ? PAD : 0;
+        return n.size = { w: Math.max(80, ...cs.map((c) => c.w)) + 2 * f,
+          h: cs.reduce((a, c) => a + c.h, 0) + GAP * Math.max(0, cs.length - 1) + 2 * f + (f ? 14 : 0) };
+      }
+      case "Tuple": {
+        const cs = kids(n).map(measure);
+        return n.size = { w: cs.reduce((a, c) => a + c.w, 0) + GAP * Math.max(0, cs.length - 1) + 2 * PAD,
+          h: Math.max(0, ...cs.map((c) => c.h)) + HEAD + PAD };
+      }
+      case "Branch": {
+        const cs = kids(n).map(measure);
+        const cols = cs.map((c, i) => Math.max(c.w, textWidth(caseName(kids(n)[i].slot), MONO) + 16));
+        return n.size = { w: Math.max(160, cols.reduce((a, c) => a + c, 0) + GAP * Math.max(0, cs.length - 1)) + 2 * PAD,
+          h: 40 + GAP + CASE + Math.max(0, ...cs.map((c) => c.h)) + PAD, cols };
+      }
+      case "StateLoop": case "ScopeCall": {
+        const c = kids(n)[0]; const s = c ? measure(c) : { w: 90, h: 32 };
+        return n.size = { w: Math.max(s.w + 2 * PAD + GUTTER, textWidth(headOf(n), MONO) + 40), h: s.h + HEAD + 8 + PAD };
+      }
+      default: return n.size = { w: 90, h: 32 };
+    }
+  }
+
+  function place(n, x, y) {
+    n.x = x; n.y = y;
+    if (isContainer(n) && state.collapsed.has(n.id)) return;
+    const cs = kids(n);
+    switch (n.kind) {
+      case "Passing": {
+        const f = framedPassing(n) ? PAD : 0;
+        let cy = y + f + (f ? 14 : 0);
+        cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
+        break;
+      }
+      case "Tuple": {
+        let cx = x + PAD;
+        cs.forEach((c) => { place(c, cx, y + HEAD); cx += c.size.w + GAP; });
+        break;
+      }
+      case "Branch": {
+        const total = n.size.cols.reduce((a, c) => a + c, 0) + GAP * Math.max(0, cs.length - 1);
+        let cx = x + (n.size.w - total) / 2;
+        cs.forEach((c, i) => {
+          const col = n.size.cols[i];
+          c.colX = cx; c.colW = col;
+          place(c, cx + (col - c.size.w) / 2, y + 40 + GAP + CASE);
+          cx += col + GAP;
+        });
+        break;
+      }
+      case "StateLoop": case "ScopeCall":
+        if (cs[0]) place(cs[0], x + GUTTER + PAD + (n.size.w - GUTTER - 2 * PAD - cs[0].size.w) / 2, y + HEAD + 8);
+        break;
+    }
+  }
+
+  function headOf(n) {
+    if (n.kind === "StateLoop") return `${n.label}  { state -> }`;
+    if (n.kind === "ScopeCall") return `${n.label} { }`;
+    return n.label;
+  }
+
+  // ---- drawing -------------------------------------------------------------------------------
+  function el(name, attrs, parent) {
+    const e = document.createElementNS(SVGNS, name);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function text(parent, x, y, s, cls, anchor = "middle") {
+    const t = el("text", { x, y, class: cls || "", "text-anchor": anchor, "dominant-baseline": "central" }, parent);
+    t.textContent = s; return t;
+  }
+  function arrow(parent, d, cls = "flow") { return el("path", { d, class: cls, "marker-end": "url(#arrow)" }, parent); }
+
+  const layers = {};
+  function render() {
+    world.textContent = "";
+    els.clear();
+    $("empty").classList.toggle("show", !state.def);
+    if (!state.def) return;
+    layers.frames = el("g", {}, world); layers.edges = el("g", {}, world);
+    layers.nodes = el("g", {}, world); layers.values = el("g", {}, world);
+    const def = state.def;
+    const root = def.root && state.nodes.get(def.root);
+
+    // Entry and exit pills: the definition's own input and output.
+    const inLabel = `input: ${def.inputType}`, outLabel = `→ ${def.outputType}`;
+    const inW = textWidth(inLabel, MONO) + 30, outW = textWidth(outLabel, MONO) + 30;
+    let w = Math.max(inW, outW), h = 30;
+    if (root) { measure(root); w = Math.max(w, root.size.w); }
+    const entry = { id: "input", kind: "Endpoint", label: inLabel, x: (w - inW) / 2, y: 0, size: { w: inW, h: 30 } };
+    drawLeaf(entry, layers.nodes, "endpoint");
+    let y = 30 + GAP;
+    if (root) {
+      place(root, (w - root.size.w) / 2, y);
+      draw(root);
+      arrow(layers.edges, `M${w / 2},30 V${y - 2}`);
+      y += root.size.h + GAP;
+      arrow(layers.edges, `M${w / 2},${y - GAP} V${y - 2}`);
+    } else {
+      const todo = { id: "_empty", kind: "Todo", label: def.error ? "does not parse" : "TODO", x: (w - 140) / 2, y, size: { w: 140, h: 34 } };
+      drawLeaf(todo, layers.nodes, "todo"); y += 34 + GAP;
+    }
+    const exit = { id: "output", kind: "Endpoint", label: outLabel, x: (w - outW) / 2, y, size: { w: outW, h: 30 } };
+    drawLeaf(exit, layers.nodes, "endpoint");
+    state.bounds = { w, h: y + 30 };
+
+    for (const e of def.edges) if (e.kind === "value") drawValue(e);
+    applyHighlights();
+  }
+
+  function frame(n, head, sub) {
+    const g = el("g", { class: "frame", "data-id": n.id }, layers.frames);
+    el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: 10 }, g);
+    if (head) text(g, n.x + 10, n.y + 15, head, "head", "start");
+    if (sub) text(g, n.x + 10 + textWidth(head, "600 11px system-ui") + 10, n.y + 15, sub, "sub", "start");
+    hook(g, n); return g;
+  }
+
+  function draw(n) {
+    if (isContainer(n) && state.collapsed.has(n.id)) {
+      const count = countDescendants(n), effects = countEffects(n);
+      // A folded box still says whether it hides a T-function: the boundaries must stay visible.
+      return drawLeaf(n, layers.nodes, `collapsed ${effects ? "effect" : ""}`,
+        `${n.kind === "Passing" ? "sequence" : n.label}  +${count}${effects ? `  ${effects}×T` : ""}`);
+    }
+    const cs = kids(n);
+    switch (n.kind) {
+      case "Action": return drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "");
+      case "Ref": return drawLeaf(n, layers.nodes, "ref", `↖ ${n.label}`);
+      case "Construct": {
+        const role = n.attrs.role;
+        return drawLeaf(n, layers.nodes, role || "", `${role === "again" ? "↻" : role === "exit" ? "⏏" : ""} ${n.label}`.trim());
+      }
+      case "Todo": return drawLeaf(n, layers.nodes, "todo", "TODO");
+      case "Passing": {
+        if (framedPassing(n)) frame(n, "sequence");
+        else els.set(n.id, null);
+        cs.forEach(draw);
+        for (let i = 1; i < cs.length; i++) {
+          const a = cs[i - 1], b = cs[i], x = n.x + n.size.w / 2;
+          arrow(layers.edges, `M${x},${a.y + a.size.h} V${b.y - 2}`);
+        }
+        return;
+      }
+      case "Tuple": {
+        frame(n, "pair", "(first, second)");
+        cs.forEach(draw); return;
+      }
+      case "Branch": {
+        const g = frame(n, "");
+        const dx = n.x + n.size.w / 2, dw = 150, dy = n.y + 8;
+        const hdr = el("g", { class: "node", "data-id": n.id }, layers.nodes);
+        el("rect", { class: "box", x: dx - dw / 2, y: dy, width: dw, height: 30, rx: 15 }, hdr);
+        text(hdr, dx, dy + 15, "when (branch)");
+        hook(hdr, n); els.set(n.id, g);
+        cs.forEach((c) => {
+          const cx = c.colX + c.colW / 2, top = n.y + 40 + GAP;
+          arrow(layers.edges, `M${dx},${dy + 30} V${dy + 30 + GAP / 2} H${cx} V${top - 2}`);
+          text(layers.edges, cx, top + CASE / 2 - 2, `is ${caseName(c.slot)}`, "case");
+          draw(c);
+        });
+        return;
+      }
+      case "StateLoop": case "ScopeCall": {
+        frame(n, headOf(n));
+        const c = cs[0];
+        if (c) {
+          draw(c);
+          if (n.kind === "StateLoop" || n.attrs.returns === "Nothing") {
+            // The loop-back: from the bottom of the body up to its top, in the left gutter.
+            const x = n.x + GUTTER / 2 + 4, top = c.y, bottom = c.y + c.size.h;
+            arrow(layers.edges, `M${c.x - 4},${bottom - 8} H${x} V${top + 8} H${c.x - 4}`, "loop");
+            const t = text(layers.edges, x - 8, (top + bottom) / 2, n.kind === "StateLoop" ? "again" : "repeat", "loopLabel");
+            t.setAttribute("transform", `rotate(-90 ${x - 8} ${(top + bottom) / 2})`);
+          }
+        }
+        return;
+      }
+      default: return drawLeaf(n, layers.nodes, "");
+    }
+  }
+
+  function drawLeaf(n, parent, cls, label) {
+    const g = el("g", { class: `node ${cls}`, "data-id": n.id, tabindex: n.kind === "Endpoint" || n.id === "_empty" ? -1 : 0, role: "button",
+      "aria-label": `${n.kind} ${n.label}` }, parent);
+    el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: n.kind === "Ref" || n.kind === "Construct" || n.kind === "Endpoint" ? n.size.h / 2 : 7 }, g);
+    if (cls.split(" ").includes("effect")) {
+      // The T-function boundary: this call leaves the logic and waits on the outside world.
+      text(g, n.x + 10, n.y + n.size.h / 2, "T", "tag", "start");
+      el("line", { x1: n.x + 24, y1: n.y + 6, x2: n.x + 24, y2: n.y + n.size.h - 6, stroke: "var(--effect)", "stroke-width": 1.2 }, g);
+      text(g, n.x + n.size.w - 8, n.y + 9, "outside", "small", "end");
+      text(g, n.x + 24 + (n.size.w - 24) / 2, n.y + n.size.h / 2 + 2, label || n.label);
+    } else {
+      text(g, n.x + n.size.w / 2, n.y + n.size.h / 2, label || n.label);
+    }
+    if (n.kind !== "Endpoint" && n.id !== "_empty") hook(g, n);
+    else if (n.id === "_empty" && state.def.error) g.addEventListener("click", () => select(null));
+    els.set(n.id, g);
+    return g;
+  }
+
+  function anchorOf(id) {
+    if (id === "input") return { x: state.bounds.w / 2, y: 30 };
+    const n = state.nodes.get(id);
+    if (!n || n.x === undefined) return null;
+    if (n.kind === "StateLoop") return { x: n.x + 14, y: n.y + 15 };  // binds `state`: its header
+    if (n.kind === "Branch") return { x: n.x + n.size.w / 2 + 75, y: n.y + 23 };
+    return { x: n.x + n.size.w, y: n.y + n.size.h / 2 };
+  }
+
+  function visible(id) {
+    // A node inside a collapsed container isn't drawn: anchor on the container instead.
+    let cur = state.nodes.get(id), last = id;
+    while (cur) { if (state.collapsed.has(cur.id)) last = cur.id; cur = cur.parent && state.nodes.get(cur.parent); }
+    return last;
+  }
+
+  function drawValue(e) {
+    const a = anchorOf(visible(e.from)), b = anchorOf(visible(e.to));
+    if (!a || !b || visible(e.to) !== e.to) return;
+    const to = state.nodes.get(e.to);
+    const bx = to.x, by = to.y + to.size.h / 2;
+    const dx = Math.max(40, Math.abs(bx - a.x) / 2);
+    const p = el("path", { class: "value", d: `M${a.x},${a.y} C${a.x + dx},${a.y} ${bx - dx},${by} ${bx - 2},${by}`,
+      "marker-end": "url(#arrow)", "data-from": e.from, "data-to": e.to }, layers.values);
+    void b;
+    return p;
+  }
+
+  function countEffects(n) { return kids(n).reduce((a, c) => a + (c.kind === "Action" && c.attrs.tFunction === "true" ? 1 : 0) + countEffects(c), 0); }
+  function countDescendants(n) { return kids(n).reduce((a, c) => a + 1 + countDescendants(c), 0); }
+
+  // ---- interaction ---------------------------------------------------------------------------
+  function hook(g, n) {
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); select(n.id); });
+    g.addEventListener("dblclick", (ev) => { ev.stopPropagation(); if (isContainer(n)) toggleCollapse(n.id); });
+    g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(n.id); } });
+    g.addEventListener("pointerenter", () => hover(n.id, true));
+    g.addEventListener("pointerleave", () => hover(n.id, false));
+  }
+
+  function select(id) {
+    state.selected = id;
+    applyHighlights();
+    renderSide();
+    const node = id && state.nodes.get(id);
+    const message = { type: "visual-ide.select", definition: state.def && state.def.name, node: node || null };
+    listeners.forEach((f) => { try { f(message); } catch (e) { console.error(e); } });
+    if (window.parent !== window) window.parent.postMessage(message, "*");
+  }
+
+  function toggleCollapse(id) {
+    state.collapsed.has(id) ? state.collapsed.delete(id) : state.collapsed.add(id);
+    render(); renderSide();
+  }
+
+  function hover(id, on) {
+    world.querySelectorAll(`path.value[data-from="${id}"], path.value[data-to="${id}"]`)
+      .forEach((p) => p.classList.toggle("show", on || state.allValues || related(p)));
+  }
+  const related = (p) => state.selected && (p.dataset.from === state.selected || p.dataset.to === state.selected);
+
+  function applyHighlights() {
+    world.querySelectorAll(".sel").forEach((e) => e.classList.remove("sel"));
+    if (state.selected) {
+      const g = els.get(state.selected);
+      if (g) g.classList.add("sel");
+      world.querySelectorAll(`.node[data-id="${state.selected}"]`).forEach((e) => e.classList.add("sel"));
+    }
+    world.querySelectorAll("path.value").forEach((p) => p.classList.toggle("show", state.allValues || related(p)));
+    world.querySelectorAll(".node, .frame").forEach((g) => {
+      const n = state.nodes.get(g.dataset.id);
+      const keep = !state.effectsOnly || !n || (n.kind === "Action" && n.attrs.tFunction === "true") ||
+        (isContainer(n) && (!state.collapsed.has(n.id) || countEffects(n) > 0));
+      g.classList.toggle("dim", !keep);
+    });
+  }
+
+  function highlightPort(name, on) {
+    for (const n of state.nodes.values()) {
+      if (n.kind === "Action" && n.attrs.port === name) { const g = els.get(n.id); if (g) g.classList.toggle("hot", on); }
+    }
+  }
+
+  // ---- pan / zoom ----------------------------------------------------------------------------
+  function applyView() { const v = state.view; world.setAttribute("transform", `translate(${v.x},${v.y}) scale(${v.k})`); }
+  function fit() {
+    if (!state.bounds) return;
+    const r = stage.getBoundingClientRect(), m = 28;
+    const k = Math.min(2, (r.width - 2 * m) / state.bounds.w, (r.height - 2 * m) / state.bounds.h);
+    state.view = { k, x: (r.width - state.bounds.w * k) / 2, y: Math.max(m, (r.height - state.bounds.h * k) / 2) };
+    applyView();
+  }
+  function zoomAt(f, cx, cy) {
+    const v = state.view, k = Math.min(4, Math.max(0.15, v.k * f));
+    v.x = cx - (cx - v.x) * (k / v.k); v.y = cy - (cy - v.y) * (k / v.k); v.k = k; applyView();
+  }
+  function zoomCenter(f) { const r = stage.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); }
+
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const r = stage.getBoundingClientRect();
+    // Pinch (ctrl+wheel) and a mouse wheel's big notches zoom; a trackpad's two-finger scroll pans.
+    const mouseWheel = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50);
+    if (e.ctrlKey || e.metaKey || mouseWheel) zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), e.clientX - r.left, e.clientY - r.top);
+    else { state.view.x -= e.deltaX; state.view.y -= e.deltaY; applyView(); }
+  }, { passive: false });
+
+  const pointers = new Map(); let pinch = null, moved = false;
+  stage.addEventListener("pointerdown", (e) => {
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); moved = false;
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    const p = pointers.get(e.pointerId); if (!p) return;
+    if (pointers.size === 2 && pinch) {
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y), r = stage.getBoundingClientRect();
+      zoomAt(d / pinch, (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top); pinch = d; return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (!moved && Math.hypot(dx, dy) < 3) return;
+    if (!moved) { moved = true; stage.setPointerCapture(e.pointerId); stage.classList.add("panning"); }
+    state.view.x += dx; state.view.y += dy; p.x = e.clientX; p.y = e.clientY; applyView();
+  });
+  const up = (e) => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; stage.classList.remove("panning"); };
+  stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
+  // A click on empty canvas (not the end of a pan) goes back to the definition overview.
+  svg.addEventListener("click", () => { if (!moved) select(null); });
+  new ResizeObserver(() => { if (state.bounds && !state.userMoved) fit(); }).observe(stage);
+
+  // ---- side panel ----------------------------------------------------------------------------
+  function h(tag, attrs, ...children) {
+    const e = document.createElement(tag);
+    for (const k in attrs || {}) {
+      if (k.startsWith("on")) e.addEventListener(k.slice(2), attrs[k]); else e.setAttribute(k, attrs[k]);
+    }
+    for (const c of children.flat()) if (c != null && c !== false) e.append(c.nodeType ? c : String(c));
+    return e;
+  }
+  function kv(pairs) {
+    return h("dl", { class: "kv" }, pairs.filter(([, v]) => v != null && v !== "").flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
+  }
+
+  function renderTabs() {
+    const box = $("defs"); box.textContent = "";
+    if (!state.graph) return;
+    for (const d of state.graph.definitions) {
+      box.append(h("button", { role: "tab", "aria-selected": d === state.def ? "true" : "false",
+        onclick: () => showDefinition(d, false) }, d.name, d.drifted ? h("span", { class: "badge warn" }, "drift") : null,
+        d.error ? h("span", { class: "badge warn" }, "error") : null));
+    }
+  }
+
+  function renderSide() {
+    side.textContent = "";
+    const def = state.def;
+    if (!def) { side.append(h("p", { class: "muted" }, "Load a graph to inspect it.")); return; }
+    const n = state.selected && state.nodes.get(state.selected);
+    if (n) side.append(...nodePanel(n)); else side.append(...definitionPanel(def));
+  }
+
+  function definitionPanel(def) {
+    const out = [h("h2", {}, def.name)];
+    out.push(kv([["file", def.file], ["signature", `<${def.typeParameters.join(", ")}>  ${def.inputType} → ${def.outputType}`],
+      ["drift", def.drifted ? "the body was edited by hand since it was generated" : null]]));
+    if (def.error) out.push(h("h2", {}, "Does not parse"), h("div", { class: "error" }, def.error));
+    const tf = def.ports.filter((p) => p.tFunction).length;
+    out.push(h("h2", {}, `Ports (${def.ports.length}, ${tf} T-function${tf === 1 ? "" : "s"})`));
+    for (const p of def.ports) {
+      out.push(h("div", { class: `port ${p.tFunction ? "effect" : ""}`,
+        onmouseenter: () => highlightPort(p.name, true), onmouseleave: () => highlightPort(p.name, false) },
+      h("div", {}, h("b", {}, p.name), p.tFunction ? h("span", { class: "badge" }, "T-function") : null),
+      h("span", {}, `${p.inputType} → ${p.outputType}`),
+      p.default ? h("span", {}, `default: ${p.default}`) : null));
+    }
+    const tabs = Object.keys(def.code || {});
+    if (tabs.length) {
+      if (!tabs.includes(state.codeTab)) state.codeTab = tabs[0];
+      const pre = h("pre", {}, def.code[state.codeTab]);
+      out.push(h("h2", {}, "Generated Kotlin"), h("div", { class: "tabs" }, tabs.map((t) =>
+        h("button", { "aria-selected": t === state.codeTab ? "true" : "false", onclick: () => { state.codeTab = t; renderSide(); } }, t))), pre);
+    }
+    if (state.graph.palette) {
+      out.push(h("h2", {}, "Palette on the classpath"), kv([["scopes", state.graph.palette.scopes.join(", ") || "none"],
+        ["loops", state.graph.palette.loops.join(", ") || "none"]]));
+    }
+    out.push(h("p", { style: "color:var(--muted);font-size:11px;margin-top:14px" },
+      "Click a node to inspect it, double-click a box to fold it, drag to pan, scroll or pinch to zoom."));
+    return out;
+  }
+
+  const KIND = {
+    Action: "Calls a port: a dependency passed into the class.",
+    Passing: "A sequence: each step's result is the next step's input.",
+    Tuple: "Pairs two values computed from the same input.",
+    Ref: "Reads a value already in scope instead of its input.",
+    Branch: "Dispatches on the case of a sealed type.",
+    StateLoop: "Runs its step on a state until the step returns the exit case.",
+    ScopeCall: "Runs its body inside a library scope function.",
+    Construct: "Wraps its input in a case of a sealed type.",
+    Todo: "An empty slot: generated as TODO().",
+  };
+
+  function nodePanel(n) {
+    const def = state.def;
+    const out = [h("h2", {}, n.kind), h("p", {}, KIND[n.kind] || "")];
+    const port = n.kind === "Action" && def.ports.find((p) => p.name === n.attrs.port);
+    if (port && port.tFunction) {
+      out.push(h("p", {}, h("span", { class: "badge" }, "T-function"), " The logic stops here and hands ",
+        h("code", {}, port.inputType), " to the outside world (a screen, a user, a service), then continues with what comes back."));
+    }
+    const pairs = [["label", n.label], ["id", n.id], ["slot", n.slot]];
+    if (port) pairs.push(["type", `${port.inputType} → ${port.outputType}`], ["default", port.default]);
+    if (n.kind === "Construct" && n.attrs.role) pairs.push(["role", n.attrs.role === "again" ? "loop again with this state" : "exit the loop with this result"]);
+    for (const [k, v] of Object.entries(n.attrs)) if (!["tFunction", "port", "role", "source", "loop"].includes(k)) pairs.push([k, v]);
+    out.push(kv(pairs));
+    const links = [];
+    if (n.parent) links.push(h("div", {}, "in ", h("a", { class: "link", onclick: () => select(n.parent) }, describe(n.parent))));
+    if (n.attrs.source) links.push(h("div", {}, "reads ", n.attrs.source === "input"
+      ? h("code", {}, "input") : h("a", { class: "link", onclick: () => select(n.attrs.source) }, describe(n.attrs.source))));
+    for (const e of def.edges) if (e.kind === "value" && e.from === n.id) {
+      links.push(h("div", {}, `read as ${e.label} by `, h("a", { class: "link", onclick: () => select(e.to) }, describe(e.to))));
+    }
+    if (links.length) out.push(h("h2", {}, "Links"), ...links);
+    if (isContainer(n)) {
+      out.push(h("p", {}, h("button", { onclick: () => toggleCollapse(n.id) }, state.collapsed.has(n.id) ? "Unfold" : "Fold")));
+    }
+    out.push(h("p", {}, h("a", { class: "link", onclick: () => select(null) }, `← ${def.name}`)));
+    return out;
+  }
+  function describe(id) { const n = state.nodes.get(id); return n ? `${n.kind} ${n.label} (${n.id})` : id; }
+
+  // ---- toolbar, keys, files -----------------------------------------------------------------
+  $("fit").onclick = fit;
+  $("zoomIn").onclick = () => zoomCenter(1.25);
+  $("zoomOut").onclick = () => zoomCenter(0.8);
+  $("effects").onclick = () => { state.effectsOnly = !state.effectsOnly; $("effects").setAttribute("aria-pressed", state.effectsOnly); applyHighlights(); };
+  $("values").onclick = () => { state.allValues = !state.allValues; $("values").setAttribute("aria-pressed", state.allValues); applyHighlights(); };
+  $("open").onclick = () => $("file").click();
+  $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) tryLoad(await f.text()); };
+  stage.addEventListener("dragover", (e) => e.preventDefault());
+  stage.addEventListener("drop", async (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) tryLoad(await f.text()); });
+  document.addEventListener("paste", (e) => { const t = e.clipboardData.getData("text"); if (t && t.trim().startsWith("{")) tryLoad(t); });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest && e.target.closest("input, textarea")) return;
+    if (e.key === "f") fit();
+    else if (e.key === "+" || e.key === "=") zoomCenter(1.25);
+    else if (e.key === "-") zoomCenter(0.8);
+    else if (e.key === "t") $("effects").click();
+    else if (e.key === "v") $("values").click();
+    else if (e.key === "Escape") select(null);
+  });
+  function tryLoad(textOrObj) {
+    try { return load(textOrObj); }
+    catch (err) { side.textContent = ""; side.append(h("h2", {}, "Could not load"), h("div", { class: "error" }, String(err.message || err))); return false; }
+  }
+
+  // ---- host integration ----------------------------------------------------------------------
+  // Plain postMessage ({type: "visual-ide.graph", graph}) and the MCP Apps protocol (JSON-RPC 2.0:
+  // ui/initialize, then ui/notifications/tool-result carrying the tool's structuredContent).
+  let rpcId = 1;
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m || typeof m !== "object") return;
+    if (m.type === "visual-ide.graph") { tryLoad(m.graph); return; }
+    if (m.jsonrpc !== "2.0") return;
+    if (m.id === mcp.initId && m.result) {
+      window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+      reportSize();
+    } else if (m.method === "ui/notifications/tool-result") {
+      const r = m.params || {};
+      const sc = r.structuredContent;
+      if (sc) tryLoad(sc);
+      else {
+        const t = (r.content || []).find((c) => c.type === "text" && c.text.trim().startsWith("{"));
+        if (t) tryLoad(t.text);
+      }
+    }
+  });
+  const mcp = { initId: null };
+  function reportSize() {
+    window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed",
+      params: { width: Math.round(document.documentElement.clientWidth), height: 640 } }, "*");
+  }
+  if (window.parent !== window) {
+    mcp.initId = rpcId++;
+    window.parent.postMessage({ jsonrpc: "2.0", id: mcp.initId, method: "ui/initialize", params: {
+      protocolVersion: "2026-01-26",
+      appInfo: { name: "visual-ide-viewer", version: "1" },
+      appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+    } }, "*");
+  }
+
+  stage.addEventListener("pointerdown", () => { state.userMoved = true; });
+  stage.addEventListener("wheel", () => { state.userMoved = true; }, { passive: true });
+
+  window.VisualIde = {
+    load: (g) => tryLoad(g),
+    select: (id) => select(id),
+    onSelect: (f) => listeners.push(f),
+    get graph() { return state.graph; },
+  };
+
+  const embedded = $("visual-ide-graph").textContent.trim();
+  if (embedded) tryLoad(embedded); else { renderTabs(); render(); renderSide(); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,344 @@
+{
+  "format": "visual-ide.graph",
+  "version": 1,
+  "definitions": [
+    {
+      "name": "GuessGame",
+      "file": "src/main/kotlin/specimen/GuessGame.kt",
+      "drifted": false,
+      "error": null,
+      "typeParameters": ["Input", "T1", "T2", "T3"],
+      "inputType": "Input",
+      "outputType": "T3",
+      "ports": [
+        {
+          "name": "askGuess",
+          "inputType": "Input",
+          "outputType": "T1",
+          "tFunction": true,
+          "default": "Show"
+        },
+        {
+          "name": "compare",
+          "inputType": "kotlin.Pair\u003cInput, T1>",
+          "outputType": "T2",
+          "tFunction": false,
+          "default": null
+        },
+        {
+          "name": "showResult",
+          "inputType": "T2",
+          "outputType": "T3",
+          "tFunction": true,
+          "default": "Show"
+        }
+      ],
+      "root": "0",
+      "nodes": [
+        {
+          "id": "0",
+          "kind": "StateLoop",
+          "label": "updateLoopUntil",
+          "parent": null,
+          "slot": "body",
+          "children": ["0.0"],
+          "attrs": {
+            "fqName": "com.genovich.components.updateLoopUntil",
+            "again": "com.genovich.components.OneOf.First",
+            "exit": "com.genovich.components.OneOf.Second",
+            "binds": "state"
+          }
+        },
+        {
+          "id": "0.0",
+          "kind": "Passing",
+          "label": "sequence",
+          "parent": "0",
+          "slot": "step",
+          "children": ["0.0.0", "0.0.1", "0.0.2", "0.0.3"],
+          "attrs": {}
+        },
+        {
+          "id": "0.0.0",
+          "kind": "Action",
+          "label": "askGuess",
+          "parent": "0.0",
+          "slot": "step 1",
+          "children": [],
+          "attrs": {
+            "port": "askGuess",
+            "tFunction": "true"
+          }
+        },
+        {
+          "id": "0.0.1",
+          "kind": "Tuple",
+          "label": "pair",
+          "parent": "0.0",
+          "slot": "step 2",
+          "children": ["0.0.1.0", "0.0.1.1"],
+          "attrs": {}
+        },
+        {
+          "id": "0.0.1.0",
+          "kind": "Ref",
+          "label": "state",
+          "parent": "0.0.1",
+          "slot": "first",
+          "children": [],
+          "attrs": {
+            "name": "state",
+            "source": "0"
+          }
+        },
+        {
+          "id": "0.0.1.1",
+          "kind": "Ref",
+          "label": "step1",
+          "parent": "0.0.1",
+          "slot": "second",
+          "children": [],
+          "attrs": {
+            "name": "step1",
+            "source": "0.0.0"
+          }
+        },
+        {
+          "id": "0.0.2",
+          "kind": "Action",
+          "label": "compare",
+          "parent": "0.0",
+          "slot": "step 3",
+          "children": [],
+          "attrs": {
+            "port": "compare",
+            "tFunction": "false"
+          }
+        },
+        {
+          "id": "0.0.3",
+          "kind": "Branch",
+          "label": "when",
+          "parent": "0.0",
+          "slot": "step 4",
+          "children": ["0.0.3.0", "0.0.3.1", "0.0.3.2"],
+          "attrs": {
+            "case0": "specimen.TooLow",
+            "case1": "specimen.TooHigh",
+            "case2": "specimen.Correct",
+            "binds": "branch"
+          }
+        },
+        {
+          "id": "0.0.3.0",
+          "kind": "Passing",
+          "label": "sequence",
+          "parent": "0.0.3",
+          "slot": "case specimen.TooLow",
+          "children": ["0.0.3.0.0", "0.0.3.0.1", "0.0.3.0.2"],
+          "attrs": {}
+        },
+        {
+          "id": "0.0.3.0.0",
+          "kind": "Action",
+          "label": "showResult",
+          "parent": "0.0.3.0",
+          "slot": "step 1",
+          "children": [],
+          "attrs": {
+            "port": "showResult",
+            "tFunction": "true"
+          }
+        },
+        {
+          "id": "0.0.3.0.1",
+          "kind": "Ref",
+          "label": "state",
+          "parent": "0.0.3.0",
+          "slot": "step 2",
+          "children": [],
+          "attrs": {
+            "name": "state",
+            "source": "0"
+          }
+        },
+        {
+          "id": "0.0.3.0.2",
+          "kind": "Construct",
+          "label": "OneOf.First",
+          "parent": "0.0.3.0",
+          "slot": "step 3",
+          "children": [],
+          "attrs": {
+            "fqName": "com.genovich.components.OneOf.First",
+            "role": "again",
+            "loop": "0"
+          }
+        },
+        {
+          "id": "0.0.3.1",
+          "kind": "Passing",
+          "label": "sequence",
+          "parent": "0.0.3",
+          "slot": "case specimen.TooHigh",
+          "children": ["0.0.3.1.0", "0.0.3.1.1", "0.0.3.1.2"],
+          "attrs": {}
+        },
+        {
+          "id": "0.0.3.1.0",
+          "kind": "Action",
+          "label": "showResult",
+          "parent": "0.0.3.1",
+          "slot": "step 1",
+          "children": [],
+          "attrs": {
+            "port": "showResult",
+            "tFunction": "true"
+          }
+        },
+        {
+          "id": "0.0.3.1.1",
+          "kind": "Ref",
+          "label": "state",
+          "parent": "0.0.3.1",
+          "slot": "step 2",
+          "children": [],
+          "attrs": {
+            "name": "state",
+            "source": "0"
+          }
+        },
+        {
+          "id": "0.0.3.1.2",
+          "kind": "Construct",
+          "label": "OneOf.First",
+          "parent": "0.0.3.1",
+          "slot": "step 3",
+          "children": [],
+          "attrs": {
+            "fqName": "com.genovich.components.OneOf.First",
+            "role": "again",
+            "loop": "0"
+          }
+        },
+        {
+          "id": "0.0.3.2",
+          "kind": "Passing",
+          "label": "sequence",
+          "parent": "0.0.3",
+          "slot": "case specimen.Correct",
+          "children": ["0.0.3.2.0", "0.0.3.2.1"],
+          "attrs": {}
+        },
+        {
+          "id": "0.0.3.2.0",
+          "kind": "Action",
+          "label": "showResult",
+          "parent": "0.0.3.2",
+          "slot": "step 1",
+          "children": [],
+          "attrs": {
+            "port": "showResult",
+            "tFunction": "true"
+          }
+        },
+        {
+          "id": "0.0.3.2.1",
+          "kind": "Construct",
+          "label": "OneOf.Second",
+          "parent": "0.0.3.2",
+          "slot": "step 2",
+          "children": [],
+          "attrs": {
+            "fqName": "com.genovich.components.OneOf.Second",
+            "role": "exit",
+            "loop": "0"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": "0",
+          "to": "0.0.1.0",
+          "kind": "value",
+          "label": "state"
+        },
+        {
+          "from": "0.0.0",
+          "to": "0.0.1.1",
+          "kind": "value",
+          "label": "step1"
+        },
+        {
+          "from": "0.0.0",
+          "to": "0.0.1",
+          "kind": "flow",
+          "label": null
+        },
+        {
+          "from": "0.0.1",
+          "to": "0.0.2",
+          "kind": "flow",
+          "label": null
+        },
+        {
+          "from": "0",
+          "to": "0.0.3.0.1",
+          "kind": "value",
+          "label": "state"
+        },
+        {
+          "from": "0.0.3.0.0",
+          "to": "0.0.3.0.1",
+          "kind": "flow",
+          "label": null
+        },
+        {
+          "from": "0.0.3.0.1",
+          "to": "0.0.3.0.2",
+          "kind": "flow",
+          "label": null
+        },
+        {
+          "from": "0",
+          "to": "0.0.3.1.1",
+          "kind": "value",
+          "label": "state"
+        },
+        {
+          "from": "0.0.3.1.0",
+          "to": "0.0.3.1.1",
+          "kind": "flow",
+          "label": null
+        },
+        {
+          "from": "0.0.3.1.1",
+          "to": "0.0.3.1.2",
+          "kind": "flow",
+          "label": null
+        },
+        {
+          "from": "0.0.3.2.0",
+          "to": "0.0.3.2.1",
+          "kind": "flow",
+          "label": null
+        },
+        {
+          "from": "0.0.2",
+          "to": "0.0.3",
+          "kind": "flow",
+          "label": null
+        }
+      ],
+      "code": {
+        "function": "            @com.genovich.components.Node\n            @com.genovich.components.Diagram(version = 1, checksum = \"sha256:4dadaa7564c26b39974124d391225f1f323f9b391e3678d069217af15188f8ef\")\n            class `GuessGame`\u003cInput, T1, T2, T3>(\nval `askGuess`: com.genovich.components.Action\u003cInput, T1>,\nval `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003cInput, T1>, T2>,\nval `showResult`: com.genovich.components.Action\u003cT2, T3>) : com.genovich.components.Action\u003cInput, T3>() {\n                override suspend operator fun invoke(input: Input): T3 =\n                    com.genovich.components.updateLoopUntil(input) { state ->\n    run {\n        val step1 = `askGuess`(state)\n        val step2 = state.to(step1)\n        val step3 = `compare`(step2)\n        val step4 = when (val branch = step3) {\n        is specimen.TooLow -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.TooHigh -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.Correct -> run {\n        val step1 = `showResult`(branch)\n        val step2 = com.genovich.components.OneOf.Second(step1)\n        step2\n    }\n        else -> TODO(\"implement body\")\n    }\n        step4\n    }\n}\n            }",
+        "assembly": "            fun \u003cInput, T1, T2, T3> `GuessGameAssembly`(\n    `uiStateFlow`: `GuessGameUiStateFlow`\u003cInput, T1, T2, T3> = `GuessGameUiStateFlow`(),\n    `askGuess`: com.genovich.components.Action\u003cInput, T1> = com.genovich.components.Show(`uiStateFlow`.`askGuessFlow`),\n    `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003cInput, T1>, T2>,\n    `showResult`: com.genovich.components.Action\u003cT2, T3> = com.genovich.components.Show(`uiStateFlow`.`showResultFlow`),\n): `GuessGame`\u003cInput, T1, T2, T3> =\n                `GuessGame`(\n    `askGuess` = `askGuess`,\n    `compare` = `compare`,\n    `showResult` = `showResult`,\n)",
+        "uiStateFlow": "        class `GuessGameUiStateFlow`\u003cInput, T1, T2, T3> {\n            val `askGuessFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003cInput, T1>?> =\n    kotlinx.coroutines.flow.MutableStateFlow(null)\n\nval `showResultFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003cT2, T3>?> =\n    kotlinx.coroutines.flow.MutableStateFlow(null)\n\n            sealed interface Screen\u003cInput, T1, T2, T3> {\n                data class `AskGuess`\u003cInput, T1, T2, T3>(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003cInput, T1>>) : Screen\u003cInput, T1, T2, T3>\n    data class `ShowResult`\u003cInput, T1, T2, T3>(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003cT2, T3>>) : Screen\u003cInput, T1, T2, T3>\n            }\n\n            val screen: kotlinx.coroutines.flow.StateFlow\u003cScreen\u003cInput, T1, T2, T3>?> =\n                com.genovich.components.combine(\n                    com.genovich.components.emitSelfWhenHaveValue(`askGuessFlow`) { Screen.`AskGuess`(it) },\n        com.genovich.components.emitSelfWhenHaveValue(`showResultFlow`) { Screen.`ShowResult`(it) }\n                ) { cases -> cases.firstOrNull { it != null } }\n        }"
+      }
+    }
+  ],
+  "palette": {
+    "scopes": ["com.genovich.components.whileActive"],
+    "loops": ["com.genovich.components.updateLoopUntil"]
+  }
+}

@@ -1,0 +1,86 @@
+# The standalone flow viewer
+
+`viewer/visual-ide-viewer.html` is one self-contained page (inline CSS and JS, no network, no
+libraries, ~40 KB) that draws a Visual IDE flow from the engine's graph JSON (`docs/graph-json.md`).
+It is how Claude, or anything else that can show a web page, shows the logic diagram without an IDE,
+and it is the foundation of M4's `show_flow` view: M4 adds real port types and flow diffs to the JSON
+and to this page, not a second renderer.
+
+## What it shows
+
+- The definition as nested boxes: a sequence stacks its steps with arrows, a `when` fans out into
+  one column per case, a loop or scope frames its body (a loop gets a dashed "again" arrow back to
+  the top), a pair shows its two values side by side. Entry (`input: Input`) and exit (`→ T3`)
+  pills bracket it.
+- **T-functions**, the points where the logic hands control to the outside world, are the visual
+  anchor: orange boxes with a `T` gate and an "outside" tag, listed with a badge in the ports panel.
+  "T-functions only" dims everything else; a folded box that hides T-functions still shows how many.
+- Loop endings: `↻` again (blue) and `⏏` exit (green) on the `Construct`s that end a loop step.
+- Values: a `Ref` (dashed purple pill) links to what it reads on hover or selection, or all links at
+  once with "Value links".
+- Inspector: click a node for its kind, id, slot, port types, attributes and links (parent, what a
+  `Ref` reads, who reads a step). With nothing selected: file, signature, drift and parse errors,
+  ports, the generated Kotlin (function, assembly, UI state flow), and the classpath's palette.
+- Pan (drag, two-finger scroll), zoom (wheel, pinch, `+`/`-`), fit (`f`), fold a box (double-click),
+  `t` and `v` toggle the two filters, `Esc` deselects. Light and dark follow the system.
+
+## What it accepts
+
+The page has an empty `<script type="application/json" id="visual-ide-graph">` slot and four other
+ways in; all take the whole graph object (or `{ "graph": … }`, or a single definition):
+
+| Channel | Use |
+|---|---|
+| Embedded JSON in the slot | A file that opens anywhere: a Claude artifact, an attachment, a static host. `node viewer/embed.mjs graph.json out.html` fills it. |
+| MCP Apps (`ui/initialize`, then `ui/notifications/tool-result`) | M4's `show_flow`: the graph is the tool result's `structuredContent` (or JSON text content). The page sends `ui/initialize` when framed, then `ui/notifications/initialized` and `size-changed`. |
+| `postMessage({ type: "visual-ide.graph", graph })` | Any embedding page (a docs site, a future VS Code webview). |
+| `window.VisualIde.load(graph)` | Scripts on the same page; also `select(id)`, `onSelect(callback)`, `graph`. |
+| Drop, **Open…**, or paste | A person with a `.graph.json` from `visual-ide-engine --graph`. |
+
+Loading a new graph for the same definition keeps the selection and folds (ids are structural), so a
+host can push a fresh graph after every edit Claude makes.
+
+Out of the page: `visual-ide.select` (`{ type, definition, node }`) to the parent frame and to
+`onSelect` listeners whenever the selection changes. It is the first outgoing message, for "ask
+Claude about this node" later; nothing consumes it yet.
+
+## How it gets into Claude
+
+- **As an artifact** (works today, in claude.ai and the apps): `visual-ide-engine --graph <dir>` →
+  `node viewer/embed.mjs` → publish the HTML. `viewer/examples/guess-game.html` is GuessGame built
+  this way.
+- **As an MCP App** (M4): the plugin's MCP server registers the page as a `ui://visual-ide/flow`
+  resource (`text/html;profile=mcp-app`) and `show_flow` points at it with `_meta.ui.resourceUri`,
+  returning the graph as `structuredContent`. Same page, nothing embedded. Hosts without MCP Apps get
+  the terminal fallback the plan already has (an HTML file + Mermaid).
+- **Anywhere else**: it's a static file; open it in a browser.
+
+## Editing: not in v1
+
+v1 is a viewer. The pivot made the code the source of truth and Claude its author, and dropped
+canvas editing (plan D16/D11), so the page doesn't change the flow. It's built so editing can be
+added without a new model:
+
+- Ids are structural paths, so an edit can name its target (`{ op: "replace", definition, at: "0.0.3", node }`,
+  `insertStep`, `removeStep`, `toggleTFunction`).
+- Edits would go out like `visual-ide.select` does (postMessage, or the MCP Apps `tools/call` to a
+  plugin tool), and the engine would apply them to the code and send back a new graph. The page never
+  owns state that the code doesn't.
+
+Whether to build that is Vladimir's call (asked in the thread on 2026-12-15).
+
+## VR
+
+Nothing in the JSON is 2D: nodes nest, edges are typed, there are no coordinates. A WebXR renderer
+reads the same graph and lays it out in 3D (nested boxes become nested volumes, case columns a ring).
+The page's layout code is the part that would be swapped, not the model.
+
+## Known limits
+
+- Layout is a fixed nested-box layout; very wide `when`s get wide. No minimap yet.
+- Node-level types (each step's inferred input/output) aren't in the JSON yet; only ports carry
+  types. That's part of M4 ("real port types").
+- The generated code shown is what the engine would generate, which is what the file holds when it
+  hasn't drifted.
+- No automated browser test in CI yet; it was checked with Playwright by hand (rendering, selection,
+  folding, dark mode, and the MCP Apps handshake against a stub host).

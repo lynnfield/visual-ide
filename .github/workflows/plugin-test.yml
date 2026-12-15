@@ -37,6 +37,14 @@ jobs:
         working-directory: engine-standalone
         run: ./gradlew test installDist --console=plain
 
+      # The viewer's example is the engine's real output: regenerate it and fail if it changed
+      # (graph JSON format or GuessGame drifted without updating viewer/examples).
+      - name: Check the viewer example is current
+        run: |
+          engine-standalone/build/install/visual-ide-engine/bin/visual-ide-engine --graph demo/GuessGameDemo > viewer/examples/guess-game.graph.json
+          node viewer/embed.mjs viewer/examples/guess-game.graph.json viewer/examples/guess-game.html
+          git diff --exit-code -- viewer/examples
+
       # The milestone's acceptance check: the plugin-generated GuessGame runs on the real
       # components library and ends on the winning guess.
       - name: Play the generated GuessGame to a win
