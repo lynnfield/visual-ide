@@ -7,10 +7,10 @@ later use of the same journal and is out of scope here.
 
 Built as stacked steps:
 
-1. **Journal + trace** (this doc's first part): the `visual-ide.journal` format, `RunTrace` in the
-   engine, the `trace_run` MCP tool.
-2. **Recorder**: a generated `<Name>Recording.kt` in the project's tests writes journals; no runtime
-   library.
+1. **Journal + trace**: the `visual-ide.journal` format, `RunTrace` in the engine, the `trace_run`
+   MCP tool.
+2. **Recorder**: the `record` tool writes a generated `RunJournal.kt` and `<Name>Recording.kt` into
+   the project's tests, which write journals; no runtime library.
 3. **Run view**: `show_flow` lights up a recorded run's path, with the values at each T-function.
 4. **Replay**: a generated test answers T-functions from a journal and asserts what they were shown;
    the `replay` skill; the planted-bug demo.
@@ -77,7 +77,40 @@ recording has (42, 50)" (`McpServerTest`).
 - A call's `output` is null when it didn't return; `error` holds `Class: message` when it threw.
 - Ports only, in call order. A port called from several places (GuessGame's `showResult`, once per
   arm) needs no call-site key: the walk knows which arm it is in.
-- `demo/GuessGameDemo/journals/win.journal.json` is a three-guess win (50, 25, 42).
+- `demo/GuessGameDemo/journals/win.journal.json` is a three-guess win (50, 25, 42), recorded by
+  the demo's `GuessGameRecordingTest`.
+
+## The recorder (step 2)
+
+No library to depend on, in keeping with the palette decision (no hardcoded library, no runtime):
+the MCP tool **`record`** (`class`, optional `test_dir`) writes two generated files into the
+project's tests, in the class's package (`src/main/…` → `src/test/…`):
+
+- **`RunJournal.kt`**, the same for every class (`engine/src/main/resources/visual-ide/RunJournal.kt.txt`):
+  `port(name, action)` wraps a port so each call is logged when it starts (input) and filled in
+  when it returns (output) or throws (error); a cancelled call stays without output, which is how
+  a run cut while waiting at a T-function reads as **Stopped**. `run(action)` logs the invocation.
+  `toJson()` / `writeTo(file)` write the journal by hand (no JSON library), one call per line.
+  Values: `type` from `KClass.qualifiedName` (no kotlin-reflect needed), `supertypes` from the Java
+  class hierarchy without `java.*`, `text` is `toString()` except the default `Class@hash`, which
+  becomes the simple name so object cases record the same on every run, and `kotlin` for
+  primitives, strings, `Unit`, objects, enums, and `Pair`/`Triple`/`List` of those.
+- **`<Name>Recording.kt`** (`Recording.generate`): `<Name>Assembly`'s parameters and defaults
+  (`ActionDefinition.assemblyParameters`, shared with the assembly generator) after a `journal`
+  parameter, every port passed through `journal.port("name", …)` and the result through
+  `journal.run(…)`. A test swaps `<Name>Assembly(…)` for `<Name>Recording(journal = …, …)`.
+
+```kotlin
+val journal = RunJournal("specimen.GuessGame")
+val game = GuessGameRecording(journal = journal, uiStateFlow = ui, compare = …)
+try { withTimeout(5_000) { game(42) } }
+finally { journal.writeTo(File("build/visual-ide/journals/win.journal.json")) }
+```
+
+`demo/GuessGameDemo` holds both generated files (an engine test and `McpServerTest` check they are
+what the engine writes, byte for byte) and `GuessGameRecordingTest`, which plays the scripted win
+through the recorder and compares the journal with `journals/win.journal.json`. CI runs it, so the
+committed journal is always a real recording, and `McpServerTest` traces that same file.
 
 ## Where it lives
 

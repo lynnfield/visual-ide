@@ -69,3 +69,18 @@ val GUESS_GAME = ActionDefinition(
     ),
     portDefaults = mapOf("askGuess" to Show, "showResult" to Show),
 )
+
+/** [GUESS_GAME] with the real types the demo's class declares (`docs/port-types.md`). */
+@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+val GUESS_GAME_TYPED = GUESS_GAME.copy(
+    declaredTypes = com.genovich.visualide.analysis.DeclaredTypes(
+        typeParameters = emptyList(),
+        inputType = "kotlin.Int",
+        outputType = "kotlin.Unit",
+        ports = linkedMapOf(
+            "askGuess" to ("kotlin.Int" to "kotlin.Int"),
+            "compare" to ("kotlin.Pair<kotlin.Int, kotlin.Int>" to "specimen.Comparison"),
+            "showResult" to ("specimen.Comparison" to "kotlin.Unit"),
+        ),
+    ),
+)

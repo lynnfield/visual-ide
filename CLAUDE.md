@@ -76,7 +76,8 @@ question — before grepping or reading files blind:
   the `flow_diff` MCP tool (working tree vs a git revision via `GitRevision`), the viewer's marks.
 - **`docs/record-replay.md`** — M5, record and replay at T-functions: the `visual-ide.journal`
   format, `RunTrace` (a recorded run's port calls placed on the flow by walking the graph, and where
-  a change makes the code diverge from it), the `trace_run` MCP tool.
+  a change makes the code diverge from it), the `trace_run` MCP tool, and the recorder (`record`
+  writes a generated `RunJournal.kt` + `<Name>Recording.kt` into the project's tests).
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 

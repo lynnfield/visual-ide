@@ -106,10 +106,31 @@ data class ActionDefinition(
     fun generateAssembly(): String {
         val signature = signature()
         val typeParameters = signature.typeParameters.angled()
+        val parameterLines = assemblyParameters(signature)
+        val constructorArguments = signature.ports.keys.map { portName -> "`$portName` = `$portName`" }
+
+        // Built line by line rather than from a trimIndent()ed template: the interpolated lists span
+        // several lines, which would leave the file unindented (the IDE plugin reformatted it, the
+        // headless engine writes it as it is).
+        return buildString {
+            append("fun ${if (typeParameters.isEmpty()) "" else "$typeParameters "}`${name}$ASSEMBLY_SUFFIX`(")
+            appendArgumentLines(parameterLines, indent = "    ")
+            append("): `${name}`$typeParameters =\n")
+            append("    `${name}`(")
+            appendArgumentLines(constructorArguments, indent = "        ")
+            append(if (constructorArguments.isEmpty()) ")" else "    )")
+        }
+    }
+
+    /**
+     * The `<Name>Assembly` function's parameters, one declaration each (`uiStateFlow` first when
+     * there are T-functions, then every port, `Show`-defaulted or required): what anything that
+     * wraps the assembly (the M5 recorder) declares too.
+     */
+    fun assemblyParameters(signature: Signature = signature()): List<String> {
         val tFunctionPortNames = signature.ports.keys.filter { portDefaults[it] == Show }
         val uiStateFlowName = "${name}$UI_STATE_FLOW_SUFFIX"
-
-        val parameterLines = buildList {
+        return buildList {
             if (tFunctionPortNames.isNotEmpty()) {
                 val uiStateFlowTypeParameters =
                     uiStateFlowTypeParameters(signature, tFunctionPortNames)
@@ -123,19 +144,6 @@ data class ActionDefinition(
                 }
                 add("`$portName`: $COM_GENOVICH_COMPONENTS_ACTION<${io.first}, ${io.second}>$default")
             }
-        }
-        val constructorArguments = signature.ports.keys.map { portName -> "`$portName` = `$portName`" }
-
-        // Built line by line rather than from a trimIndent()ed template: the interpolated lists span
-        // several lines, which would leave the file unindented (the IDE plugin reformatted it, the
-        // headless engine writes it as it is).
-        return buildString {
-            append("fun ${if (typeParameters.isEmpty()) "" else "$typeParameters "}`${name}$ASSEMBLY_SUFFIX`(")
-            appendArgumentLines(parameterLines, indent = "    ")
-            append("): `${name}`$typeParameters =\n")
-            append("    `${name}`(")
-            appendArgumentLines(constructorArguments, indent = "        ")
-            append(if (constructorArguments.isEmpty()) ")" else "    )")
         }
     }
 
