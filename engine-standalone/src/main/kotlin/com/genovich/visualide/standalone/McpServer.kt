@@ -1,6 +1,7 @@
 package com.genovich.visualide.standalone
 
 import com.genovich.visualide.actions.Show
+import com.genovich.visualide.graph.FlowDiff
 import com.genovich.visualide.graph.FlowGraph
 import com.genovich.visualide.graph.GraphJson
 import kotlinx.serialization.json.Json
@@ -22,6 +23,7 @@ import kotlinx.serialization.json.putJsonObject
 import java.io.BufferedReader
 import java.io.File
 import java.io.PrintStream
+import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -40,6 +42,11 @@ class McpServer(
     private val defaultDirectory: Path,
     /** Opens the Gradle project rooted at a directory; per call, so it sees the files as they are. */
     private val openProject: (File) -> StandaloneProject = { root -> StandaloneProject.open(ClasspathCache.default().read(root)) },
+    /** Opens the project rooted at a directory as it was at a git revision, its sources copied into the given scratch directory. */
+    private val openAtRevision: (File, String, Path) -> StandaloneProject = { root, revision, scratch ->
+        val gradle = ClasspathCache.default().read(root)
+        StandaloneProject.open(GitRevision.materialize(root, gradle.sourceRoots, revision, scratch), gradle.classpath, gradle.jvmTarget)
+    },
 ) {
     private val json = Json { prettyPrint = false }
 
@@ -292,6 +299,36 @@ class McpServer(
                     // What the MCP App draws: the viewer reads the graph from structuredContent.
                     structured = json.parseToJsonElement(GraphJson.write(graph)).jsonObject,
                 )
+            }
+        },
+        Tool(
+            name = "flow_diff",
+            description = "Show what a change does to the logic: compares the flow graph of the project's Action classes now (the working tree) with the same project at a git revision (default HEAD), and lists the definitions, ports (types, T-functions) and steps added, removed or changed. Steps are matched by content, so an inserted step is one change. In hosts that support MCP Apps the new flow is drawn with the changes marked. Use it to review a change before committing, or against a branch's base (e.g. `main`).",
+            properties = props(
+                pathProperty,
+                "base" to stringProperty("The git revision to compare with: a commit, branch or tag (default HEAD, the last commit)."),
+            ),
+            uiResource = FLOW_VIEW_URI,
+        ) { arguments ->
+            val base = arguments.string("base")?.takeIf { it.isNotBlank() } ?: "HEAD"
+            withProject(arguments) { root, project ->
+                val now = flowGraphOf(root, project)
+                val scratch = Files.createTempDirectory("visual-ide-base")
+                try {
+                    val before = try {
+                        openAtRevision(root.toFile(), base, scratch).use { flowGraphOf(scratch, it) }
+                    } catch (unavailable: GitRevision.NotAvailable) {
+                        return@withProject toolResult(unavailable.message.orEmpty(), isError = true)
+                    }
+                    val diff = FlowDiff.of(before, now)
+                    toolResult(
+                        diff.format(base),
+                        isError = false,
+                        structured = json.parseToJsonElement(GraphJson.write(diff.annotate(now))).jsonObject,
+                    )
+                } finally {
+                    scratch.toFile().deleteRecursively()
+                }
             }
         },
     )

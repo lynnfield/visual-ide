@@ -46,6 +46,8 @@ data class FlowGraph(
         val edges: List<Edge>,
         /** The generated Kotlin: `function`, `assembly`, and `uiStateFlow` when there are T-functions. */
         val code: Map<String, String>,
+        /** Set by [FlowDiff.annotate]: what changed against a base revision (`flow_diff`). */
+        val diff: FlowDiff.DefinitionDiff? = null,
     )
 
     data class Port(

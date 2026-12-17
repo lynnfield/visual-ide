@@ -66,5 +66,10 @@ output for `demo/GuessGameDemo`.
   `Action` that calls it, so a renderer can draw the boundary without joining tables.
 - **Safe to inline in HTML**: `GraphJson` escapes `<` as `<`, so the JSON can sit inside a
   `<script>` element as is.
+- **Diff** (only in a `flow_diff` graph): an added or changed node has `attrs.diff` (`added`,
+  `changed`), and the definition a `diff` object: `status`, `signature` (`[before, after]` or null),
+  `ports` (`name`, `status`, `before`, `after`) and `nodes` (`status`, `id`, `oldId`, `kind`,
+  `label`, `parent`, `details`); removed nodes are only there, with their old id and the new id of
+  the parent they left. See `docs/flow-diff.md`.
 - **Versioning**: additive changes (new attrs, kinds, keys) keep `version: 1`; a viewer ignores what
   it doesn't know and draws an unknown kind as a plain box. A breaking change bumps `version`.

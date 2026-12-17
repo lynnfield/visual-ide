@@ -19,7 +19,7 @@
     color-scheme: light dark;
     --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #d9d8d2;
     --frame: #e9e8e2; --frame-ink: #8a897f; --node: #ffffff; --node-line: #b9b8b0;
-    --accent: #3b6fd8; --effect: #c2571a; --effect-bg: #fdf0e7; --again: #3b6fd8; --exit: #2f8a4c;
+    --accent: #3b6fd8; --effect: #c2571a; --effect-bg: #fdf0e7; --again: #3b6fd8; --exit: #2f8a4c; --changed: #b7791f; --added: #0e8a8c;
     --value: #8b5cf6; --sel: #3b6fd8; --todo: #b0aea5;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -29,7 +29,7 @@
     :root:not([data-theme=light]) {
       --bg: #1b1b1a; --panel: #242423; --ink: #ecebe6; --muted: #a09f98; --line: #3a3a37;
       --frame: #2c2c2a; --frame-ink: #8d8c84; --node: #2f2f2d; --node-line: #55554f;
-      --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d;
+      --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d; --changed: #e0a63a; --added: #3cc3c5;
       --value: #b197fc; --sel: #7aa2ff; --todo: #6f6e68;
     }
   }
@@ -37,7 +37,7 @@
     color-scheme: dark;
     --bg: #1b1b1a; --panel: #242423; --ink: #ecebe6; --muted: #a09f98; --line: #3a3a37;
     --frame: #2c2c2a; --frame-ink: #8d8c84; --node: #2f2f2d; --node-line: #55554f;
-    --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d;
+    --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d; --changed: #e0a63a; --added: #3cc3c5;
     --value: #b197fc; --sel: #7aa2ff; --todo: #6f6e68;
   }
   :root[data-theme=light] { color-scheme: light; }
@@ -99,6 +99,13 @@
   .node.todo rect.box { stroke: var(--todo); stroke-dasharray: 4 3; fill: none; }
   .node.collapsed rect.box { stroke-width: 2; stroke-dasharray: 6 3; }
   .node.endpoint rect.box { fill: var(--panel); stroke: var(--muted); }
+  /* flow_diff: what changed against the base revision */
+  .diff-added > rect.box { stroke: var(--added) !important; stroke-width: 3 !important; stroke-dasharray: none !important; }
+  .diff-changed > rect.box { stroke: var(--changed) !important; stroke-width: 3 !important; stroke-dasharray: none !important; }
+  .change { font-family: var(--mono); font-size: 11px; margin: 3px 0; }
+  .change b { font-family: var(--sans); font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: .04em; margin-right: 6px; }
+  .change.added b { color: var(--added); } .change.changed b { color: var(--changed); } .change.removed b { color: #b3261e; }
+  .change .detail { color: var(--muted); margin-left: 14px; white-space: pre-wrap; }
   .sel > rect.box, .node.sel rect.box { stroke: var(--sel) !important; stroke-width: 3 !important; }
   .frame.sel > rect.box { stroke-dasharray: none; }
   .hot rect.box { stroke: var(--accent) !important; stroke-width: 3 !important; }
@@ -152,6 +159,8 @@
       <span><i style="background:var(--again)"></i>loop again</span>
       <span><i style="background:var(--exit)"></i>exit</span>
       <span><i style="background:var(--value)"></i>value read</span>
+      <span class="diffKey hidden"><i style="background:var(--added)"></i>added</span>
+      <span class="diffKey hidden"><i style="background:var(--changed)"></i>changed</span>
     </div>
   </main>
   <aside id="side" aria-live="polite"></aside>
@@ -397,6 +406,12 @@
     }
 
     for (const e of def.edges) if (e.kind === "value") drawValue(e);
+    // flow_diff marks: added and changed boxes (removed ones have no box; the side panel lists them).
+    world.querySelectorAll(".node[data-id], .frame[data-id]").forEach((g) => {
+      const n = state.nodes.get(g.dataset.id);
+      if (n && n.attrs.diff) g.classList.add(`diff-${n.attrs.diff}`);
+    });
+    document.querySelectorAll(".diffKey").forEach((k) => k.classList.toggle("hidden", !def.diff));
     applyHighlights();
   }
 
@@ -677,6 +692,7 @@
     out.push(kv([["file", def.file], ["signature", `${def.typeParameters.length ? `<${def.typeParameters.join(", ")}>  ` : ""}${def.inputType} → ${def.outputType}`],
       ["drift", def.drifted ? "the body was edited by hand since it was generated" : null]]));
     if (def.error) out.push(h("h2", {}, "Does not parse"), h("div", { class: "error" }, def.error));
+    if (def.diff) out.push(...diffPanel(def.diff));
     const tf = def.ports.filter((p) => p.tFunction).length;
     out.push(h("h2", {}, `Ports (${def.ports.length}, ${tf} T-function${tf === 1 ? "" : "s"})`));
     for (const p of def.ports) {
@@ -699,6 +715,23 @@
     }
     out.push(h("p", { style: "color:var(--muted);font-size:11px;margin-top:14px" },
       "Click a node to inspect it, double-click a box to fold it, drag to pan, scroll or pinch to zoom."));
+    return out;
+  }
+
+  function diffPanel(d) {
+    const out = [h("h2", {}, d.status === "unchanged" ? "No changes since the base" : "Changes since the base")];
+    const row = (status, what, details) => h("div", { class: `change ${status}` }, h("b", {}, status), what,
+      ...(details || []).map((t) => h("div", { class: "detail" }, t)));
+    if (d.signature) out.push(row("changed", `signature ${d.signature[0]}  ⇒  ${d.signature[1]}`));
+    for (const p of d.ports) out.push(row(p.status, `port ${p.name}`, [p.status === "changed" ? `${p.before}  ⇒  ${p.after}` : (p.after || p.before)]));
+    for (const c of d.nodes) {
+      if (c.status === "removed") {
+        out.push(row("removed", `${c.kind} ${c.label} (was ${c.oldId})`, c.parent ? [] : null),
+          ...(c.parent ? [h("div", { class: "change" }, "  from ", h("a", { class: "link", onclick: () => select(c.parent) }, describe(c.parent)))] : []));
+      } else {
+        out.push(row(c.status, h("a", { class: "link", onclick: () => select(c.id) }, `${c.kind} ${c.label} (${c.id})`), c.details));
+      }
+    }
     return out;
   }
 

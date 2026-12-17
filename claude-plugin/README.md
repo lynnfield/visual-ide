@@ -22,7 +22,7 @@ repository's `engine-v<version>` GitHub release.
 |---|---|
 | Skill `functions-based` | Teaches Claude the shape the engine reads: ports, `run { }` steps, `a.to(b)`, `when (val branch = …)`, `updateLoopUntil`, T-functions, and the assembly and UI-state files around a class. |
 | Edit hook | After every `Write`/`Edit` of a `.kt` file in a project that uses `com.genovich.components`, checks the project and sends problems back to Claude with `file:line:column` and a hint. Silent when all is well. |
-| MCP server `visual-ide` | `check`, `parse` (how the engine reads each class), `palette` (node kinds from the classpath), `generate` (assembly and UI-state flow, written next to the class), `graph` (graph JSON), `show_flow` (draws the flow in the chat as an MCP App where the host supports it, and writes `build/visual-ide/flow.html`, a self-contained viewer). |
+| MCP server `visual-ide` | `check`, `parse` (how the engine reads each class), `palette` (node kinds from the classpath), `generate` (assembly and UI-state flow, written next to the class), `graph` (graph JSON), `flow_diff` (what a change does to the flow, against a git revision), `show_flow` (draws the flow in the chat as an MCP App where the host supports it, and writes `build/visual-ide/flow.html`, a self-contained viewer). |
 
 ## Settings
 
