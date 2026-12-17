@@ -49,7 +49,28 @@ object GraphJson {
             linkedMapOf("from" to it.from, "to" to it.to, "kind" to it.kind, "label" to it.label)
         },
         "code" to code,
-    ).apply { diff?.let { put("diff", it.toJson()) } } // only on a flow_diff graph
+    ).apply {
+        diff?.let { put("diff", it.toJson()) } // only on a flow_diff graph
+        run?.let { put("run", it.toJson()) } // only on a trace_run graph
+    }
+
+    private fun com.genovich.visualide.run.RunTrace.toJson(): Map<String, Any?> = linkedMapOf(
+        "definition" to definition,
+        "status" to status.name.lowercase(),
+        "stoppedAt" to stoppedAt,
+        "divergence" to divergence?.let { linkedMapOf("node" to it.nodeId, "call" to it.callIndex, "reason" to it.reason) },
+        "visits" to visits,
+        "calls" to calls.map {
+            linkedMapOf(
+                "index" to it.index,
+                "node" to it.nodeId,
+                "port" to it.port,
+                "tFunction" to it.tFunction,
+                "input" to it.input.text,
+                "output" to it.output?.text,
+            )
+        },
+    )
 
     private fun FlowDiff.DefinitionDiff.toJson(): Map<String, Any?> = linkedMapOf(
         "status" to status.name.lowercase(),

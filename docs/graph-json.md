@@ -71,5 +71,10 @@ output for `demo/GuessGameDemo`.
   `ports` (`name`, `status`, `before`, `after`) and `nodes` (`status`, `id`, `oldId`, `kind`,
   `label`, `parent`, `details`); removed nodes are only there, with their old id and the new id of
   the parent they left. See `docs/flow-diff.md`.
+- **Run** (only in a `trace_run` graph, M5): the definition gets a `run` object: `definition`,
+  `status` (`finished`, `stopped`, `diverged`), `stoppedAt` (node id or null), `divergence`
+  (`node`, `call`, `reason`, or null), `visits` (node id → how many times it ran; absent ids never
+  ran) and `calls` (`index`, `node`, `port`, `tFunction`, `input` and `output` as text, `output`
+  null when the call didn't return). See `docs/record-replay.md`.
 - **Versioning**: additive changes (new attrs, kinds, keys) keep `version: 1`; a viewer ignores what
   it doesn't know and draws an unknown kind as a plain box. A breaking change bumps `version`.

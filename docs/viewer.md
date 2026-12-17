@@ -24,6 +24,10 @@ and to this page, not a second renderer.
   full. They are the class's own declared types where it has them (`docs/port-types.md`).
 - **Changes** (a `flow_diff` graph): added boxes get a teal outline, changed ones amber, and the side
   panel lists every change with a link to its box; removed steps are listed with the box they left.
+- **A recorded run** (a `trace_run` graph, M5, `docs/record-replay.md`): each step that ran says how
+  often (`×3`), steps that never ran fade, the step where the run diverged gets a red outline (where
+  it stopped waiting, a dashed blue one), and the side panel lists every recorded call (port, input
+  → output, T-functions marked) with a link to its box; a selected step lists its own calls.
 - Inspector: click a node for its kind, id, slot, its input → output type, attributes and links (parent, what a
   `Ref` reads, who reads a step). With nothing selected: file, signature, drift and parse errors,
   ports, the generated Kotlin (function, assembly, UI state flow), and the classpath's palette.

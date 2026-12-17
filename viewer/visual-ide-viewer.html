@@ -19,7 +19,7 @@
     color-scheme: light dark;
     --bg: #f7f7f5; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #d9d8d2;
     --frame: #e9e8e2; --frame-ink: #8a897f; --node: #ffffff; --node-line: #b9b8b0;
-    --accent: #3b6fd8; --effect: #c2571a; --effect-bg: #fdf0e7; --again: #3b6fd8; --exit: #2f8a4c; --changed: #b7791f; --added: #0e8a8c;
+    --accent: #3b6fd8; --effect: #c2571a; --effect-bg: #fdf0e7; --again: #3b6fd8; --exit: #2f8a4c; --changed: #b7791f; --added: #0e8a8c; --diverged: #c62828;
     --value: #8b5cf6; --sel: #3b6fd8; --todo: #b0aea5;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -29,7 +29,7 @@
     :root:not([data-theme=light]) {
       --bg: #1b1b1a; --panel: #242423; --ink: #ecebe6; --muted: #a09f98; --line: #3a3a37;
       --frame: #2c2c2a; --frame-ink: #8d8c84; --node: #2f2f2d; --node-line: #55554f;
-      --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d; --changed: #e0a63a; --added: #3cc3c5;
+      --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d; --changed: #e0a63a; --added: #3cc3c5; --diverged: #ff6b6b;
       --value: #b197fc; --sel: #7aa2ff; --todo: #6f6e68;
     }
   }
@@ -37,7 +37,7 @@
     color-scheme: dark;
     --bg: #1b1b1a; --panel: #242423; --ink: #ecebe6; --muted: #a09f98; --line: #3a3a37;
     --frame: #2c2c2a; --frame-ink: #8d8c84; --node: #2f2f2d; --node-line: #55554f;
-    --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d; --changed: #e0a63a; --added: #3cc3c5;
+    --accent: #7aa2ff; --effect: #f08a4b; --effect-bg: #3a2a1f; --again: #7aa2ff; --exit: #5cc27d; --changed: #e0a63a; --added: #3cc3c5; --diverged: #ff6b6b;
     --value: #b197fc; --sel: #7aa2ff; --todo: #6f6e68;
   }
   :root[data-theme=light] { color-scheme: light; }
@@ -102,6 +102,17 @@
   /* flow_diff: what changed against the base revision */
   .diff-added > rect.box { stroke: var(--added) !important; stroke-width: 3 !important; stroke-dasharray: none !important; }
   .diff-changed > rect.box { stroke: var(--changed) !important; stroke-width: 3 !important; stroke-dasharray: none !important; }
+  /* trace_run: a recorded run on the flow (M5) */
+  .run-skipped { opacity: .32; }
+  .run-diverged > rect.box { stroke: var(--diverged) !important; stroke-width: 3.5 !important; stroke-dasharray: none !important; }
+  .run-stopped > rect.box { stroke: var(--accent) !important; stroke-width: 3 !important; stroke-dasharray: 6 3 !important; }
+  text.runCount { fill: var(--accent); font: 700 10px var(--sans); }
+  .call { font-family: var(--mono); font-size: 11px; margin: 2px 0; cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+  .call:hover { background: var(--bg); }
+  .call.t { border-left: 3px solid var(--effect); }
+  .call .idx { color: var(--muted); margin-right: 6px; }
+  .runStatus { font-weight: 600; }
+  .runStatus.diverged { color: var(--diverged); } .runStatus.finished { color: var(--exit); } .runStatus.stopped { color: var(--accent); }
   .change { font-family: var(--mono); font-size: 11px; margin: 3px 0; }
   .change b { font-family: var(--sans); font-weight: 600; text-transform: uppercase; font-size: 10px; letter-spacing: .04em; margin-right: 6px; }
   .change.added b { color: var(--added); } .change.changed b { color: var(--changed); } .change.removed b { color: #b3261e; }
@@ -161,6 +172,8 @@
       <span><i style="background:var(--value)"></i>value read</span>
       <span class="diffKey hidden"><i style="background:var(--added)"></i>added</span>
       <span class="diffKey hidden"><i style="background:var(--changed)"></i>changed</span>
+      <span class="runKey hidden"><i style="background:var(--accent)"></i>×n ran n times (faded: never ran)</span>
+      <span class="runKey hidden"><i style="background:var(--diverged)"></i>diverged</span>
     </div>
   </main>
   <aside id="side" aria-live="polite"></aside>
@@ -412,6 +425,22 @@
       if (n && n.attrs.diff) g.classList.add(`diff-${n.attrs.diff}`);
     });
     document.querySelectorAll(".diffKey").forEach((k) => k.classList.toggle("hidden", !def.diff));
+    // trace_run marks: how often each step ran, the steps that never did, where the run stopped or diverged.
+    if (def.run) {
+      const visits = def.run.visits || {};
+      world.querySelectorAll(".node[data-id], .frame[data-id]").forEach((g) => {
+        const id = g.dataset.id, n = state.nodes.get(id);
+        if (!n) return;
+        if (!visits[id]) { g.classList.add("run-skipped"); return; }
+        if (g.classList.contains("node") && n.x !== undefined && !isContainer(n)) {
+          text(g, n.x + n.size.w - 4, n.y - 4, `×${visits[id]}`, "runCount", "end");
+        }
+      });
+      const at = def.run.divergence ? def.run.divergence.node : def.run.stoppedAt;
+      const g = at && els.get(visible(at));
+      if (g) g.classList.add(def.run.divergence ? "run-diverged" : "run-stopped");
+    }
+    document.querySelectorAll(".runKey").forEach((k) => k.classList.toggle("hidden", !def.run));
     applyHighlights();
   }
 
@@ -693,6 +722,7 @@
       ["drift", def.drifted ? "the body was edited by hand since it was generated" : null]]));
     if (def.error) out.push(h("h2", {}, "Does not parse"), h("div", { class: "error" }, def.error));
     if (def.diff) out.push(...diffPanel(def.diff));
+    if (def.run) out.push(...runPanel(def.run));
     const tf = def.ports.filter((p) => p.tFunction).length;
     out.push(h("h2", {}, `Ports (${def.ports.length}, ${tf} T-function${tf === 1 ? "" : "s"})`));
     for (const p of def.ports) {
@@ -735,6 +765,22 @@
     return out;
   }
 
+  function runPanel(run) {
+    const said = { finished: "Finished: the flow returned after exactly the recorded calls.",
+      stopped: "Stopped: the recording ends while the flow waits here.", diverged: "Diverged: the code would not make this run." };
+    const out = [h("h2", {}, `Recorded run (${run.calls.length} call${run.calls.length === 1 ? "" : "s"})`),
+      h("p", { class: `runStatus ${run.status}` }, said[run.status] || run.status)];
+    const at = run.divergence ? run.divergence.node : run.stoppedAt;
+    if (run.divergence) out.push(h("div", { class: "error" }, run.divergence.reason));
+    if (at) out.push(h("p", {}, "at ", h("a", { class: "link", onclick: () => select(at) }, describe(at))));
+    out.push(...run.calls.map(callRow));
+    return out;
+  }
+  function callRow(c) {
+    return h("div", { class: `call ${c.tFunction ? "t" : ""}`, title: describe(c.node), onclick: () => select(c.node) },
+      h("span", { class: "idx" }, `#${c.index}`), `${c.port}: ${c.input} → ${c.output == null ? "(no result)" : c.output}`);
+  }
+
   const KIND = {
     Action: "Calls a port: a dependency passed into the class.",
     Passing: "A sequence: each step's result is the next step's input.",
@@ -769,6 +815,13 @@
       links.push(h("div", {}, `read as ${e.label} by `, h("a", { class: "link", onclick: () => select(e.to) }, describe(e.to))));
     }
     if (links.length) out.push(h("h2", {}, "Links"), ...links);
+    if (def.run) {
+      const times = (def.run.visits || {})[n.id] || 0;
+      const calls = def.run.calls.filter((c) => c.node === n.id);
+      out.push(h("h2", {}, "In the recorded run"), h("p", {}, times ? `Ran ${times} time${times === 1 ? "" : "s"}.` : "Never ran."));
+      if (def.run.divergence && def.run.divergence.node === n.id) out.push(h("div", { class: "error" }, def.run.divergence.reason));
+      out.push(...calls.map(callRow));
+    }
     if (isContainer(n)) {
       out.push(h("p", {}, h("button", { onclick: () => toggleCollapse(n.id) }, state.collapsed.has(n.id) ? "Unfold" : "Fold")));
     }

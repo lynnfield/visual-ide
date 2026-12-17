@@ -382,12 +382,13 @@ class McpServer(
         },
         Tool(
             name = "trace_run",
-            description = "Place a recorded run (a visual-ide.journal JSON file: every port call of one run, in order) on its Action class's flow: which node made each call, the values at each T-function, and whether the run finished, stopped while waiting at a T-function, or diverged from the flow as the code is now (the first call the code would make differently). Use it to explain what a recorded run did, or to see where a change breaks an old recording.",
+            description = "Place a recorded run (a visual-ide.journal JSON file: every port call of one run, in order) on its Action class's flow: which node made each call, the values at each T-function, and whether the run finished, stopped while waiting at a T-function, or diverged from the flow as the code is now (the first call the code would make differently). Use it to explain what a recorded run did, or to see where a change breaks an old recording. In hosts that support MCP Apps the flow is drawn with the run on it (the path taken, how often each step ran, the values at each T-function, the divergence); it is also written to <project>/build/visual-ide/run.html.",
             properties = props(
                 pathProperty,
                 "journal" to stringProperty("The journal file (absolute, or relative to the session's project directory)."),
             ),
             required = listOf("journal"),
+            uiResource = FLOW_VIEW_URI,
         ) { arguments ->
             val journalPath = defaultDirectory.resolve(arguments.string("journal")!!).toAbsolutePath().normalize()
             val journal = try {
@@ -402,7 +403,18 @@ class McpServer(
                 val definition = flowGraphOf(root, project).definitions.firstOrNull { it.name == simpleName }
                     ?: return@withProject toolResult("No Action class named $simpleName (the journal's ${journal.definition}) under $root.", isError = true)
                 val trace = RunTrace.of(definition, journal)
-                toolResult(trace.format(), isError = false)
+                // The run view: the whole graph, this definition carrying the trace, first.
+                val graph = flowGraphOf(root, project).let { full ->
+                    full.copy(definitions = listOf(definition.copy(run = trace)) + full.definitions.filter { it.name != simpleName })
+                }
+                val file = root.resolve("build/visual-ide/run.html").toFile()
+                file.parentFile.mkdirs()
+                file.writeText(Viewer.embed(graph))
+                toolResult(
+                    trace.format() + "\n\nThe run drawn on the flow: file://${file.path}",
+                    isError = false,
+                    structured = json.parseToJsonElement(GraphJson.write(graph)).jsonObject,
+                )
             }
         },
     )
