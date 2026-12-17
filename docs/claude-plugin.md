@@ -16,7 +16,7 @@ gives Claude the engine's view of the code. The flow view is the standalone view
 | Prefetch | `scripts/prefetch` (`SessionStart`) | Starts the engine download in the background on first use, so the first check doesn't wait on it. Checks for Java 21+ and, without one, puts the launcher's message into Claude's context (a broken MCP server only shows "Failed to connect"). |
 | MCP server | `claude-plugin/.mcp.json` → `scripts/engine mcp` | `McpServer` in `engine-standalone`: JSON-RPC over stdio, tools only. |
 | Launcher | `scripts/engine` | Finds the engine: `$VISUAL_IDE_ENGINE_HOME`, else a built `engine-standalone/` in the checkout the plugin sits in, else the release pinned in `scripts/engine-version`, downloaded once into `${CLAUDE_PLUGIN_DATA}` (sha256-checked when the release has a `.sha256`). A lock directory keeps the hook, the server and the prefetch from downloading twice. Looks for a Java 21+ on every run (see "Follow-ups from the acceptance run"). |
-| Release workflow | `.github/workflows/engine-release.yml` | On a tag `engine-v<version>`: checks the three version strings agree, tests, and publishes `visual-ide-engine-<version>.tar.gz` and its `.sha256` as release assets. |
+| Release workflow | `.github/workflows/engine-release.yml` | On a push to `main` that changes the engine version (or a pushed `engine-v*` tag, or a manual run): checks the three version strings agree, tests, and publishes `visual-ide-engine-<version>.tar.gz` and its `.sha256` as release `engine-v<version>`, creating the tag on the tested commit. A version already released is skipped. So shipping is: bump the three versions in a PR, merge. |
 
 ### MCP tools
 
