@@ -22,6 +22,8 @@ and to this page, not a second renderer.
 - **Types**: every port call shows what goes in and comes out under its name (`Pair<Int, Int> →
   Comparison`), packages dropped; the inspector, the ports panel and a hover tooltip give them in
   full. They are the class's own declared types where it has them (`docs/port-types.md`).
+- **Changes** (a `flow_diff` graph): added boxes get a teal outline, changed ones amber, and the side
+  panel lists every change with a link to its box; removed steps are listed with the box they left.
 - Inspector: click a node for its kind, id, slot, its input → output type, attributes and links (parent, what a
   `Ref` reads, who reads a step). With nothing selected: file, signature, drift and parse errors,
   ports, the generated Kotlin (function, assembly, UI state flow), and the classpath's palette.

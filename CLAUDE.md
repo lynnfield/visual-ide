@@ -72,6 +72,8 @@ question — before grepping or reading files blind:
   the edit hook, the MCP server's tools, the engine launcher and release, line-anchored checks.
 - **`docs/port-types.md`** — M4 step 1: real port types. `DeclaredTypes` on the class IR, read by the
   standalone adapter; `signature()` starts from them, generation and every graph node carry them.
+- **`docs/flow-diff.md`** — M4 step 3: `FlowDiff` (graph tree diff, steps matched by content),
+  the `flow_diff` MCP tool (working tree vs a git revision via `GitRevision`), the viewer's marks.
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 

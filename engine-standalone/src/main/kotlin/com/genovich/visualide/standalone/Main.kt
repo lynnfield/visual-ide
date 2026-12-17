@@ -48,7 +48,16 @@ private fun mcp(): Int {
     System.setOut(System.err)
     val directory = (System.getenv("CLAUDE_PROJECT_DIR") ?: System.getProperty("user.dir")).let { Paths.get(it).toAbsolutePath() }
     val cache = ClasspathCache.default()
-    McpServer(System.`in`.bufferedReader(Charsets.UTF_8), protocol, directory) { root -> StandaloneProject.open(cache.read(root)) }.run()
+    McpServer(
+        System.`in`.bufferedReader(Charsets.UTF_8),
+        protocol,
+        directory,
+        openProject = { root -> StandaloneProject.open(cache.read(root)) },
+        openAtRevision = { root, revision, scratch ->
+            val gradle = cache.read(root)
+            StandaloneProject.open(GitRevision.materialize(root, gradle.sourceRoots, revision, scratch), gradle.classpath, gradle.jvmTarget)
+        },
+    ).run()
     return 0
 }
 

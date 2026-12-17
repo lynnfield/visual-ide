@@ -29,13 +29,20 @@ class McpServerTest {
     private fun serve(projectDir: File, vararg requests: String): List<JsonObject> {
         val output = ByteArrayOutputStream()
         val input = requests.joinToString("\n", postfix = "\n").reader().buffered()
-        McpServer(input, PrintStream(output, true, Charsets.UTF_8), projectDir.toPath()) { root ->
-            StandaloneProject.open(
-                sourceRoots = listOf(File(root, "src/main/kotlin"), File(repoRoot, "annotations/src/main/kotlin")).map(File::toPath),
-                classpath = GuessGameHeadlessTest.componentsLibrary(),
-                jvmTarget = "21",
-            )
-        }.run()
+        fun sourceRoots(root: File) = listOf(File(root, "src/main/kotlin"), File(repoRoot, "annotations/src/main/kotlin")).map(File::toPath)
+        McpServer(
+            input,
+            PrintStream(output, true, Charsets.UTF_8),
+            projectDir.toPath(),
+            openProject = { root -> StandaloneProject.open(sourceRoots(root), GuessGameHeadlessTest.componentsLibrary(), "21") },
+            openAtRevision = { root, revision, scratch ->
+                StandaloneProject.open(
+                    GitRevision.materialize(root, sourceRoots(root), revision, scratch),
+                    GuessGameHeadlessTest.componentsLibrary(),
+                    "21",
+                )
+            },
+        ).run()
         return output.toString(Charsets.UTF_8).lines().filter { it.isNotBlank() }.map { Json.parseToJsonElement(it).jsonObject }
     }
 
@@ -68,7 +75,7 @@ class McpServerTest {
         assertThat(responses.map { it["id"]!!.jsonPrimitive.content }).containsExactly("1", "2", "3", "4", "5", "6")
         assertThat(responses[0]["result"]!!.jsonObject["protocolVersion"]!!.jsonPrimitive.content).isEqualTo("2025-06-18")
         assertThat(responses[1]["result"]!!.jsonObject["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
-            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow")
+            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow", "flow_diff")
         assertThat(responses[2].text()).startsWith("OK: 1 Action class in 4 functions-based files")
         assertThat(responses[2]["result"]!!.jsonObject["structuredContent"]!!.jsonObject["ok"]!!.jsonPrimitive.boolean).isTrue()
         assertThat(responses[3].text())
@@ -148,6 +155,58 @@ class McpServerTest {
         assertThat(responses[4].text()).startsWith("Wrote ")
 
         assertThat(responses[5]["error"]!!.jsonObject["code"]!!.jsonPrimitive.content).isEqualTo("-32002")
+    }
+
+    private fun git(dir: File, vararg args: String) {
+        val process = ProcessBuilder(listOf("git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false") + args)
+            .directory(dir).redirectErrorStream(true).start()
+        val out = process.inputStream.readAllBytes().toString(Charsets.UTF_8)
+        check(process.waitFor() == 0) { "git ${args.joinToString(" ")}: $out" }
+    }
+
+    @Test
+    fun `flow_diff compares the working tree with a git revision`() {
+        val project = demoCopy()
+        git(project, "init", "-q")
+        git(project, "add", ".")
+        git(project, "commit", "-q", "-m", "base")
+
+        // A new step: every guess goes through `audit` before it is compared.
+        val file = File(project, "src/main/kotlin/specimen/GuessGame.kt")
+        file.writeText(
+            file.readText()
+                .replace(
+                    "val `compare`: com.genovich.components.Action<kotlin.Pair<kotlin.Int, kotlin.Int>, specimen.Comparison>,",
+                    "val `audit`: com.genovich.components.Action<kotlin.Pair<kotlin.Int, kotlin.Int>, kotlin.Pair<kotlin.Int, kotlin.Int>>,\n" +
+                        "val `compare`: com.genovich.components.Action<kotlin.Pair<kotlin.Int, kotlin.Int>, specimen.Comparison>,",
+                )
+                .replace(
+                    "        val step3 = `compare`(step2)\n        val step4 = when (val branch = step3) {",
+                    "        val step3 = `audit`(step2)\n        val step4 = `compare`(step3)\n        val step5 = when (val branch = step4) {",
+                )
+                .replace("    }\n        step4\n    }\n}", "    }\n        step5\n    }\n}"),
+        )
+
+        val (explicit, changed, missing) = serve(
+            project,
+            call(1, "flow_diff", """{"base":"HEAD"}"""),
+            call(2, "flow_diff"),
+            call(3, "flow_diff", """{"base":"nope"}"""),
+        ).let { Triple(it[0], it[1], it[2]) }
+        assertThat(explicit.text()).describedAs("base defaults to HEAD").isEqualTo(changed.text())
+        assertThat(changed.text())
+            .startsWith("Flow changes since HEAD:")
+            .contains("GuessGame: changed")
+            .contains("port added: audit (kotlin.Pair<kotlin.Int, kotlin.Int> → kotlin.Pair<kotlin.Int, kotlin.Int>)")
+            .contains("added 0.0.2: Action audit")
+            .doesNotContain("removed")
+        val definition = changed["result"]!!.jsonObject["structuredContent"]!!.jsonObject["definitions"]!!.jsonArray.single().jsonObject
+        assertThat(definition["diff"]!!.jsonObject["status"]!!.jsonPrimitive.content).isEqualTo("changed")
+        val audit = definition["nodes"]!!.jsonArray.map { it.jsonObject }.single { it["id"]!!.jsonPrimitive.content == "0.0.2" }
+        assertThat(audit["attrs"]!!.jsonObject["diff"]!!.jsonPrimitive.content).isEqualTo("added")
+
+        assertThat(missing.isError()).isTrue()
+        assertThat(missing.text()).startsWith("No commit named `nope`")
     }
 
     @Test

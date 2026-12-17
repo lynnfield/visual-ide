@@ -49,6 +49,30 @@ object GraphJson {
             linkedMapOf("from" to it.from, "to" to it.to, "kind" to it.kind, "label" to it.label)
         },
         "code" to code,
+    ).apply { diff?.let { put("diff", it.toJson()) } } // only on a flow_diff graph
+
+    private fun FlowDiff.DefinitionDiff.toJson(): Map<String, Any?> = linkedMapOf(
+        "status" to status.name.lowercase(),
+        "signature" to signature?.let { listOf(it.first, it.second) },
+        "ports" to ports.map {
+            linkedMapOf(
+                "name" to it.name,
+                "status" to it.status.name.lowercase(),
+                "before" to it.before?.let { p -> "${p.inputType} → ${p.outputType}" + if (p.tFunction) " [T-function]" else "" },
+                "after" to it.after?.let { p -> "${p.inputType} → ${p.outputType}" + if (p.tFunction) " [T-function]" else "" },
+            )
+        },
+        "nodes" to nodes.map {
+            linkedMapOf(
+                "status" to it.status.name.lowercase(),
+                "id" to it.id,
+                "oldId" to it.oldId,
+                "kind" to it.kind,
+                "label" to it.label,
+                "parent" to it.parent,
+                "details" to it.details,
+            )
+        },
     )
 
     private class Writer(private val pretty: Boolean) {
