@@ -35,6 +35,22 @@ class GradleClasspathTest {
     }
 
     @Test
+    fun runsTheProjectsGradleOnTheJdkTheUserChose() {
+        fun gradleEnvironment(engine: Map<String, String>) =
+            (engine.toMutableMap()).also { GradleClasspath.projectJavaHome(engine, it) }
+
+        assertThat(gradleEnvironment(mapOf("JAVA_HOME" to "/jdk21", "VISUAL_IDE_PROJECT_JAVA_HOME" to "/jdk17")))
+            .describedAs("the launcher swapped JAVA_HOME for the engine: the project gets its own back")
+            .isEqualTo(mapOf("JAVA_HOME" to "/jdk17"))
+        assertThat(gradleEnvironment(mapOf("JAVA_HOME" to "/jdk21", "VISUAL_IDE_PROJECT_JAVA_HOME" to "")))
+            .describedAs("JAVA_HOME was unset before the launcher set it")
+            .isEmpty()
+        assertThat(gradleEnvironment(mapOf("JAVA_HOME" to "/jdk21")))
+            .describedAs("the launcher left JAVA_HOME alone")
+            .isEqualTo(mapOf("JAVA_HOME" to "/jdk21"))
+    }
+
+    @Test
     fun parsesTheInitScriptOutput() {
         val parsed = GradleClasspath.parse(
             listOf("JVM_TARGET 21", "CP /libs/a.jar", "CP /libs/a.jar", "SRC /src/main/kotlin", "noise"),

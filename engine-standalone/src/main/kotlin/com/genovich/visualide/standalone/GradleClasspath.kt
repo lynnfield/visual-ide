@@ -28,11 +28,27 @@ data class GradleClasspath(
                 if (wrapper.exists()) wrapper.absolutePath else "gradle",
                 "-q", "--console=plain", "--init-script", initScript.path, "visualIdeClasspath",
             )
-            val process = ProcessBuilder(command).directory(projectDir).redirectErrorStream(true).start()
+            val process = ProcessBuilder(command).directory(projectDir).redirectErrorStream(true)
+                .apply { projectJavaHome(System.getenv(), environment()) }
+                .start()
             val lines = process.inputStream.bufferedReader().readLines()
             check(process.waitFor() == 0) { "Gradle failed in $projectDir:\n" + lines.joinToString("\n") }
             return parse(lines)
         }
+
+        /**
+         * The launcher (`claude-plugin/scripts/engine`) may point `JAVA_HOME` at a JDK 21 it found
+         * for the engine itself; the project's Gradle should still run on the JDK the user chose. It
+         * passes that one on as `VISUAL_IDE_PROJECT_JAVA_HOME` (empty when `JAVA_HOME` was unset),
+         * and this puts it back into [processEnvironment]. Without the variable nothing changes.
+         */
+        internal fun projectJavaHome(engineEnvironment: Map<String, String>, processEnvironment: MutableMap<String, String>) {
+            val original = engineEnvironment[PROJECT_JAVA_HOME] ?: return
+            processEnvironment.remove(PROJECT_JAVA_HOME)
+            if (original.isEmpty()) processEnvironment.remove("JAVA_HOME") else processEnvironment["JAVA_HOME"] = original
+        }
+
+        private const val PROJECT_JAVA_HOME = "VISUAL_IDE_PROJECT_JAVA_HOME"
 
         /** The init script's output: `CP <path>`, `SRC <path>`, `JVM_TARGET <version>` lines. */
         internal fun parse(lines: List<String>): GradleClasspath {

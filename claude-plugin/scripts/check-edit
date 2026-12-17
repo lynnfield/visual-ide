@@ -38,6 +38,9 @@ case "$status" in
       printf 'Fix these so the flow diagram reads the code as written (shape rules: the functions-based skill).\n'
     } >&2
     exit 2 ;;
+  4) # no Java 21+: the launcher's own message says what to install
+    grep '^visual-ide:' "$errors" >&2
+    exit 1 ;;
   *)
     printf 'visual-ide: the engine failed (exit %s); edit not checked.\n' "$status" >&2
     grep -v '^Picked up' "$errors" | tail -n 5 >&2

@@ -106,6 +106,53 @@ callback)` to the UI and suspends until the UI calls back. Ports without a defau
 dependencies (pure logic, repositories, network) that the caller provides. Decide which ports are
 T-functions and pass them to `generate`.
 
+## Testing a flow: a scripted player answers the T-functions
+
+A test plays the UI's part. The generated `<Name>UiStateFlow` has one `<port>Flow` per T-function, a
+`MutableStateFlow<UiState<In, Out>?>`. While the flow waits in that port, the flow holds a
+`com.genovich.components.UiState<In, Out>`, which is just two things: `input` (what the UI is asked
+to show) and `action: (Out) -> Unit` (the callback; calling it answers the T-function and the flow
+continues). So a test collects each T-function's flow and calls `action`. Wire the assembly with that
+`UiStateFlow` and give the other ports plain `Action { ... }` lambdas:
+
+```kotlin
+@Test
+fun scriptedPlayerWins() = runBlocking {
+    val ui = GuessGameUiStateFlow<Int, Int, Comparison, Unit>()
+    val game = GuessGameAssembly(
+        uiStateFlow = ui,
+        compare = Action { (secret, guess) ->
+            when {
+                guess < secret -> TooLow
+                guess > secret -> TooHigh
+                else -> Correct
+            }
+        },
+    )
+    val guesses = ArrayDeque(listOf(50, 25, 42))
+    val shown = mutableListOf<Comparison>()
+
+    val player = launch {
+        // askGuess: Action<Int, Int>. Answer with the next scripted guess.
+        launch { ui.askGuessFlow.filterNotNull().collect { it.action(guesses.removeFirst()) } }
+        // showResult: Action<Comparison, Unit>. Record what is shown, then let the flow go on.
+        launch { ui.showResultFlow.filterNotNull().collect { shown += it.input; it.action(Unit) } }
+    }
+    withTimeout(5_000) { game(42) }
+    player.cancel()
+
+    assertEquals(listOf(TooHigh, TooLow, Correct), shown)
+}
+```
+
+Imports: `com.genovich.components.Action`, `kotlinx.coroutines.flow.filterNotNull`,
+`kotlinx.coroutines.launch`, `kotlinx.coroutines.runBlocking`, `kotlinx.coroutines.withTimeout`.
+The type arguments of `<Name>UiStateFlow` are the T-function ports' `Input`/`Tn` in order, as
+`generate` printed them. Cancel the player at the end (its collectors never finish on their own),
+and keep the `withTimeout`, so a flow stuck waiting on an unanswered port fails instead of hanging.
+To check the order of screens rather than each port alone, collect `ui.screen` instead: its
+`Screen.<Port>` case holds the `UiState` as `state.value`.
+
 ## Workflow
 
 1. Write the domain types and the `Action` class in the shape above.
@@ -125,3 +172,6 @@ T-functions and pass them to `generate`.
   hand, following the generated one.
 - Only the grammar above is read. Code outside it is not wrong Kotlin, it just has no diagram.
 - Android projects resolve through the Gradle init script; multi-module apps are untested.
+- The engine runs on Java 21+. The launcher finds one by itself (`JAVA_HOME`, `java` on PATH,
+  Gradle's own JDKs, the usual install places); if it reports that none was found, tell the user to
+  install one or set `VISUAL_IDE_JAVA_HOME`, rather than working around the failing check.

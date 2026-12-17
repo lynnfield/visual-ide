@@ -99,7 +99,7 @@ data class ActionDefinition(
             if (tFunctionPortNames.isNotEmpty()) {
                 val uiStateFlowTypeParameters =
                     uiStateFlowTypeParameters(signature, tFunctionPortNames)
-                add("    `$UI_STATE_FLOW_PARAM_NAME`: `$uiStateFlowName`<$uiStateFlowTypeParameters> = `$uiStateFlowName`()")
+                add("`$UI_STATE_FLOW_PARAM_NAME`: `$uiStateFlowName`<$uiStateFlowTypeParameters> = `$uiStateFlowName`()")
             }
             signature.ports.forEach { (portName, io) ->
                 val default = if (portDefaults[portName] == Show) {
@@ -107,37 +107,29 @@ data class ActionDefinition(
                 } else {
                     ""
                 }
-                add("    `$portName`: $COM_GENOVICH_COMPONENTS_ACTION<${io.first}, ${io.second}>$default")
+                add("`$portName`: $COM_GENOVICH_COMPONENTS_ACTION<${io.first}, ${io.second}>$default")
             }
         }
-        val parameterDeclarations =
-            if (parameterLines.isEmpty()) {
-                ""
-            } else {
-                parameterLines.joinToString(
-                    separator = ",\n",
-                    prefix = "\n",
-                    postfix = ",\n",
-                )
-            }
+        val constructorArguments = signature.ports.keys.map { portName -> "`$portName` = `$portName`" }
 
-        val constructorArguments =
-            if (signature.ports.isEmpty()) {
-                ""
-            } else {
-                signature.ports.keys.joinToString(
-                    separator = ",\n",
-                    prefix = "\n",
-                    postfix = ",\n",
-                ) { portName ->
-                    "    `$portName` = `$portName`"
-                }
-            }
+        // Built line by line rather than from a trimIndent()ed template: the interpolated lists span
+        // several lines, which would leave the file unindented (the IDE plugin reformatted it, the
+        // headless engine writes it as it is).
+        return buildString {
+            append("fun <$typeParameters> `${name}$ASSEMBLY_SUFFIX`(")
+            appendArgumentLines(parameterLines, indent = "    ")
+            append("): `${name}`<$typeParameters> =\n")
+            append("    `${name}`(")
+            appendArgumentLines(constructorArguments, indent = "        ")
+            append(if (constructorArguments.isEmpty()) ")" else "    )")
+        }
+    }
 
-        return """
-            fun <$typeParameters> `${name}$ASSEMBLY_SUFFIX`($parameterDeclarations): `${name}`<$typeParameters> =
-                `${name}`($constructorArguments)
-        """.trimIndent()
+    /** `\n` + one [indent]ed line per argument, each ending in a comma, or nothing when [arguments] is empty. */
+    private fun StringBuilder.appendArgumentLines(arguments: List<String>, indent: String) {
+        if (arguments.isEmpty()) return
+        append('\n')
+        arguments.forEach { append(indent).append(it).append(",\n") }
     }
 
     /**
@@ -155,41 +147,36 @@ data class ActionDefinition(
 
         val typeParameters = uiStateFlowTypeParameters(signature, tFunctionPortNames)
 
-        val flowDeclarations = tFunctionPortNames.joinToString(separator = "\n\n") { portName ->
-            val (inputType, outputType) = signature.ports.getValue(portName)
-            """    val `$portName$FLOW_SUFFIX`: $MUTABLE_STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>?> =
-            |        $MUTABLE_STATE_FLOW_FQN(null)"""
-                .trimMargin()
-        }
-
-        // Screen is nested for readability, but Kotlin's nested (non-inner; sealed interfaces
-        // can't be `inner`) types don't inherit the enclosing class's type parameters — it must
-        // redeclare its own, matching the outer class's list so callers pass the same types.
-        val screenCases = tFunctionPortNames.joinToString(separator = "\n") { portName ->
-            val (inputType, outputType) = signature.ports.getValue(portName)
-            "        data class `${screenCaseName(portName)}`<$typeParameters>(val state: $STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>>) : Screen<$typeParameters>"
-        }
-
-        val combineArguments =
-            tFunctionPortNames.joinToString(separator = ",\n            ") { portName ->
-                val screenCaseName = screenCaseName(portName)
-                "$COM_GENOVICH_COMPONENTS_EMIT_SELF_WHEN_HAVE_VALUE(`$portName$FLOW_SUFFIX`) { Screen.`$screenCaseName`(it) }"
+        // Line by line, for the same reason as generateAssembly: a trimIndent()ed template with
+        // multi-line interpolations comes out unindented.
+        return buildString {
+            append("class `${name}$UI_STATE_FLOW_SUFFIX`<$typeParameters> {\n")
+            tFunctionPortNames.forEach { portName ->
+                val (inputType, outputType) = signature.ports.getValue(portName)
+                append("    val `$portName$FLOW_SUFFIX`: $MUTABLE_STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>?> =\n")
+                append("        $MUTABLE_STATE_FLOW_FQN(null)\n")
+                append('\n')
             }
-
-        return """
-            class `${name}$UI_STATE_FLOW_SUFFIX`<$typeParameters> {
-            $flowDeclarations
-
-                sealed interface Screen<$typeParameters> {
-            $screenCases
-                }
-
-                val screen: $STATE_FLOW_FQN<Screen<$typeParameters>?> =
-                    $COM_GENOVICH_COMPONENTS_COMBINE(
-                        $combineArguments
-                    ) { cases -> cases.firstOrNull { it != null } }
+            // Screen is nested for readability, but Kotlin's nested (non-inner; sealed interfaces
+            // can't be `inner`) types don't inherit the enclosing class's type parameters — it must
+            // redeclare its own, matching the outer class's list so callers pass the same types.
+            append("    sealed interface Screen<$typeParameters> {\n")
+            tFunctionPortNames.forEach { portName ->
+                val (inputType, outputType) = signature.ports.getValue(portName)
+                append("        data class `${screenCaseName(portName)}`<$typeParameters>(val state: $STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>>) : Screen<$typeParameters>\n")
             }
-        """.trimIndent()
+            append("    }\n")
+            append('\n')
+            append("    val screen: $STATE_FLOW_FQN<Screen<$typeParameters>?> =\n")
+            append("        $COM_GENOVICH_COMPONENTS_COMBINE(\n")
+            append(
+                tFunctionPortNames.joinToString(separator = ",\n", postfix = "\n") { portName ->
+                    "            $COM_GENOVICH_COMPONENTS_EMIT_SELF_WHEN_HAVE_VALUE(`$portName$FLOW_SUFFIX`) { Screen.`${screenCaseName(portName)}`(it) }"
+                },
+            )
+            append("        ) { cases -> cases.firstOrNull { it != null } }\n")
+            append("}")
+        }
     }
 
     /** Type parameters (in [Signature.typeParameters] order) referenced by [tFunctionPortNames]. */

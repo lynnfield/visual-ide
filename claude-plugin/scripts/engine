@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the Visual IDE engine (engine-standalone: a JVM app, ~90 MB of jars), first fetching the
-# release pinned in ./engine-version into the plugin's data directory. Needs Java 21+ (JAVA_HOME or
-# `java` on PATH). Where it comes from, first match wins:
+# release pinned in ./engine-version into the plugin's data directory. Needs Java 21+, which it looks
+# for on every run (see find_java below) and, when none is found, says so on stderr and exits 4 every
+# time, not only on the first download. Where the engine comes from, first match wins:
 #   1. $VISUAL_IDE_ENGINE_HOME  (an unpacked distribution, e.g. engine-standalone/build/install/visual-ide-engine)
 #   2. the repo checkout this plugin sits in, when it has been built (`./gradlew installDist` in engine-standalone)
 #   3. $CLAUDE_PLUGIN_DATA/engine-<version>, downloaded from the GitHub release `engine-v<version>`
@@ -13,27 +14,90 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 version="$(tr -d '[:space:]' < "$here/engine-version")"
 repo="lynnfield/visual-ide"
 
-if [[ -n "${VISUAL_IDE_ENGINE_HOME:-}" && "${1:-}" != "install" ]]; then
-  exec "$VISUAL_IDE_ENGINE_HOME/bin/visual-ide-engine" "$@"
-fi
-checkout="$here/../../engine-standalone/build/install/visual-ide-engine"
-if [[ -x "$checkout/bin/visual-ide-engine" && "${1:-}" != "install" ]]; then
-  exec "$checkout/bin/visual-ide-engine" "$@"
-fi
-
 data="${CLAUDE_PLUGIN_DATA:-${XDG_CACHE_HOME:-$HOME/.cache}/visual-ide}"
 home="$data/engine-$version"
 export VISUAL_IDE_CACHE="${VISUAL_IDE_CACHE:-$data/cache}"
 
 say() { printf 'visual-ide: %s\n' "$*" >&2; }
 
-java_ok() {
-  local java="java"
-  [[ -n "${JAVA_HOME:-}" ]] && java="$JAVA_HOME/bin/java"
-  local line major
-  line="$("$java" -version 2>&1 | grep -m1 -i 'version' || true)"
-  major="$(printf '%s' "$line" | sed -n 's/.*version "\([0-9]*\).*/\1/p')"
-  [[ -n "$major" && "$major" -ge 21 ]]
+# --- Java 21+ ------------------------------------------------------------------------------------
+# The engine's start script runs $JAVA_HOME/bin/java (else `java` on PATH). A machine's default Java
+# is often older (macOS keeps several), so look for a 21+ JDK, first match wins:
+#   $VISUAL_IDE_JAVA_HOME, $JAVA_HOME, `java` on PATH, macOS's /usr/libexec/java_home -v 21+, the JDKs
+#   Gradle provisions (~/.gradle/jdks), and the usual install places (Homebrew, SDKMAN, IntelliJ's
+#   ~/.jdks, /Library/Java, /usr/lib/jvm, Android Studio's and IntelliJ's bundled runtime).
+# When the one found isn't $JAVA_HOME, JAVA_HOME points at it for the engine only: the user's own
+# JAVA_HOME travels as VISUAL_IDE_PROJECT_JAVA_HOME and the engine restores it for the project's Gradle.
+
+major_of_release() { # jdk home -> its major version, from the `release` file (no JVM start)
+  local v
+  v="$(sed -n 's/^JAVA_VERSION="\([^"]*\)".*/\1/p' "$1/release" 2>/dev/null | head -n1 || true)"
+  [[ "$v" == 1.* ]] && v="${v#1.}"
+  printf '%s' "${v%%[!0-9]*}"
+}
+
+java_major() { # jdk home -> major version, or nothing
+  local home="$1" major
+  [[ -x "$home/bin/java" ]] || return 0
+  major="$(major_of_release "$home")"
+  if [[ -z "$major" ]]; then
+    major="$("$home/bin/java" -XshowSettings:properties -version 2>&1 \
+      | sed -n 's/^ *java\.specification\.version = \(1\.\)\{0,1\}\([0-9]*\).*/\2/p' | head -n1 || true)"
+  fi
+  printf '%s' "$major"
+}
+
+home_of_path_java() { # the JDK home of `java` on PATH, or nothing
+  command -v java >/dev/null 2>&1 || return 0
+  java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\.home = //p' | head -n1 || true
+}
+
+java_candidates() {
+  [[ -n "${VISUAL_IDE_JAVA_HOME:-}" ]] && printf '%s\n' "$VISUAL_IDE_JAVA_HOME"
+  [[ -n "${JAVA_HOME:-}" ]] && printf '%s\n' "$JAVA_HOME"
+  home_of_path_java
+  if [[ -x /usr/libexec/java_home ]]; then /usr/libexec/java_home -v 21+ 2>/dev/null || true; fi
+  local d
+  for d in "$HOME"/.gradle/jdks/* "$HOME"/.gradle/jdks/*/* \
+    "$HOME"/Library/Java/JavaVirtualMachines/* /Library/Java/JavaVirtualMachines/* \
+    /opt/homebrew/opt/openjdk*/libexec/openjdk.jdk /usr/local/opt/openjdk*/libexec/openjdk.jdk \
+    "$HOME"/.sdkman/candidates/java/* "$HOME"/.jdks/* /usr/lib/jvm/* \
+    "/Applications/Android Studio.app/Contents/jbr" /Applications/IntelliJ*.app/Contents/jbr \
+    "$HOME"/Applications/IntelliJ*.app/Contents/jbr; do
+    [[ -d "$d/Contents/Home" ]] && d="$d/Contents/Home"
+    [[ -x "$d/bin/java" ]] && printf '%s\n' "$d"
+  done
+  return 0
+}
+
+find_java() { # prints a JDK 21+ home, or fails
+  local home major
+  while IFS= read -r home; do
+    [[ -n "$home" ]] || continue
+    major="$(java_major "$home")"
+    if [[ -n "$major" && "$major" -ge 21 ]]; then printf '%s\n' "$home"; return 0; fi
+  done < <(java_candidates)
+  return 1
+}
+
+no_java() {
+  local current="no java at all" major
+  if [[ -n "${JAVA_HOME:-}" ]]; then
+    major="$(java_major "$JAVA_HOME")"; current="JAVA_HOME=$JAVA_HOME is Java ${major:-?}"
+  elif command -v java >/dev/null 2>&1; then
+    major="$(java_major "$(home_of_path_java)")"; current="java on PATH is Java ${major:-?}"
+  fi
+  say "error: the Visual IDE engine needs Java 21 or newer, and none was found ($current)."
+  say "Install a JDK 21+ (e.g. \`brew install openjdk@21\`, or any Temurin 21), or point VISUAL_IDE_JAVA_HOME (or JAVA_HOME) at one, then restart Claude Code."
+}
+
+use_java() {
+  local jdk
+  if ! jdk="$(find_java)"; then no_java; return 1; fi
+  if [[ "$jdk" != "${JAVA_HOME:-}" ]]; then
+    export VISUAL_IDE_PROJECT_JAVA_HOME="${JAVA_HOME:-}"
+    export JAVA_HOME="$jdk"
+  fi
 }
 
 fetch() { # url file
@@ -55,7 +119,6 @@ install_engine() {
   trap 'rm -rf "$lock"' RETURN
   [[ -x "$home/bin/visual-ide-engine" ]] && return 0
 
-  java_ok || say "warning: the engine needs Java 21 or newer (set JAVA_HOME); found: $( (${JAVA_HOME:+$JAVA_HOME/bin/}java -version 2>&1 || echo none) | head -1)"
   local name="visual-ide-engine-$version"
   local base="${VISUAL_IDE_ENGINE_URL:-https://github.com/$repo/releases/download/engine-v$version}"
   local url="$base/$name.tar.gz"
@@ -81,9 +144,22 @@ install_engine() {
   say "engine installed in $home"
 }
 
+if [[ "${1:-}" == "java" ]]; then # the JDK the engine would run on, or the error
+  find_java || { no_java; exit 4; }
+  exit 0
+fi
 if [[ "${1:-}" == "install" ]]; then
   install_engine
   exit $?
+fi
+
+use_java || exit 4
+if [[ -n "${VISUAL_IDE_ENGINE_HOME:-}" ]]; then
+  exec "$VISUAL_IDE_ENGINE_HOME/bin/visual-ide-engine" "$@"
+fi
+checkout="$here/../../engine-standalone/build/install/visual-ide-engine"
+if [[ -x "$checkout/bin/visual-ide-engine" ]]; then
+  exec "$checkout/bin/visual-ide-engine" "$@"
 fi
 install_engine
 exec "$home/bin/visual-ide-engine" "$@"

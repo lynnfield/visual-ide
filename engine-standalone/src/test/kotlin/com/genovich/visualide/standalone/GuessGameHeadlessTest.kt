@@ -118,6 +118,16 @@ class GuessGameHeadlessTest {
     }
 
     @Test
+    fun companionFilesRegenerateByteForByte() {
+        // What the MCP server's `generate` writes: formatted, since nothing reformats it afterwards.
+        val guessGame = definition("GuessGame").definition
+        assertThat("package specimen\n\n${guessGame.generateAssembly()}\n")
+            .isEqualTo(File(demoSources, "specimen/GuessGameAssembly.kt").readText())
+        assertThat("package specimen\n\n${guessGame.generateUiStateFlow()}\n")
+            .isEqualTo(File(demoSources, "specimen/GuessGameUiStateFlow.kt").readText())
+    }
+
+    @Test
     fun tFunctionPortsComeBackFromTheAssembly() {
         assertThat(definition("GuessGame").definition.portDefaults)
             .isEqualTo(mapOf("askGuess" to Show, "showResult" to Show))

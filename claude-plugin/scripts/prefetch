@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # SessionStart: fetch the engine in the background on first use, so the first edit check and the
 # MCP server don't wait on a ~90 MB download. Returns at once; never fails the session.
+# It also checks for Java 21+ (quick: no JVM starts when JAVA_HOME is fine). Without one, the edit
+# check and the MCP server can't run, and Claude Code would only show "Failed to connect": what this
+# prints goes into Claude's context, so Claude can tell the user what to install.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if ! problem="$("$here/engine" java 2>&1 >/dev/null)"; then
+  printf 'The visual-ide plugin cannot run its engine on this machine, so its edit check and MCP tools (palette, check, parse, generate, show_flow) will fail until this is fixed. Tell the user:\n%s\n' "$problem"
+fi
 ( "$here/engine" install </dev/null >/dev/null 2>&1 & ) || true
 exit 0
