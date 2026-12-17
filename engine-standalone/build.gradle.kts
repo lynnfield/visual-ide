@@ -22,6 +22,7 @@ kotlin {
 
 sourceSets.main {
     kotlin.srcDir("../engine/src/main/kotlin")
+    resources.srcDir("../engine/src/main/resources")
 }
 
 // The real, published `com.genovich.components` jars (and the stdlib) the tests analyse GuessGame

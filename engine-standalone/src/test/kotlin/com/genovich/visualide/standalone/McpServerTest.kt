@@ -75,7 +75,7 @@ class McpServerTest {
         assertThat(responses.map { it["id"]!!.jsonPrimitive.content }).containsExactly("1", "2", "3", "4", "5", "6")
         assertThat(responses[0]["result"]!!.jsonObject["protocolVersion"]!!.jsonPrimitive.content).isEqualTo("2025-06-18")
         assertThat(responses[1]["result"]!!.jsonObject["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
-            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow", "flow_diff", "trace_run")
+            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow", "flow_diff", "record", "trace_run")
         assertThat(responses[2].text()).startsWith("OK: 1 Action class in 4 functions-based files")
         assertThat(responses[2]["result"]!!.jsonObject["structuredContent"]!!.jsonObject["ok"]!!.jsonPrimitive.boolean).isTrue()
         assertThat(responses[3].text())
@@ -207,6 +207,20 @@ class McpServerTest {
 
         assertThat(missing.isError()).isTrue()
         assertThat(missing.text()).startsWith("No commit named `nope`")
+    }
+
+    @Test
+    fun `record writes the demo's recorder files byte for byte`() {
+        val project = demoCopy()
+        val testDir = File(project, "src/test/kotlin/specimen")
+        val expected = listOf("RunJournal.kt", "GuessGameRecording.kt").associateWith { File(testDir, it).readText() }
+        expected.keys.forEach { File(testDir, it).delete() }
+
+        val (response) = serve(project, call(1, "record", """{"class":"GuessGame"}"""))
+
+        assertThat(response.isError()).isFalse()
+        assertThat(response.text()).contains("src/test/kotlin/specimen/GuessGameRecording.kt")
+        expected.forEach { (file, text) -> assertThat(File(testDir, file).readText()).isEqualTo(text) }
     }
 
     @Test

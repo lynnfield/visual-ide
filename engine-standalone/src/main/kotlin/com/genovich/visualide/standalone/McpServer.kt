@@ -4,6 +4,7 @@ import com.genovich.visualide.actions.Show
 import com.genovich.visualide.graph.FlowDiff
 import com.genovich.visualide.graph.FlowGraph
 import com.genovich.visualide.graph.GraphJson
+import com.genovich.visualide.run.Recording
 import com.genovich.visualide.run.RunTrace
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -330,6 +331,53 @@ class McpServer(
                 } finally {
                     scratch.toFile().deleteRecursively()
                 }
+            }
+        },
+        Tool(
+            name = "record",
+            description = "Set up recording of an Action class's runs (M5): writes two generated files into the project's tests, in the class's package: RunJournal.kt (logs every call of a wrapped Action and writes a visual-ide.journal JSON file; no library needed) and <Name>Recording.kt (<Name>Assembly with the same parameters, every port and the run recorded). In a test, build the class with <Name>Recording(journal = RunJournal(\"pkg.Name\"), ...) instead of <Name>Assembly(...), run it, then journal.writeTo(File(\"build/visual-ide/journals/<run>.journal.json\")). Read the journal back with trace_run.",
+            properties = props(
+                pathProperty,
+                "class" to stringProperty("The Action class (simple name)."),
+                "test_dir" to stringProperty("The test source directory to write into (its package folders are added). Defaults to the class's source root with src/main/ replaced by src/test/."),
+            ),
+            required = listOf("class"),
+        ) { arguments ->
+            withProject(arguments) { root, project ->
+                val name = arguments.string("class")!!
+                val found = project.definitions().firstOrNull { it.definition.name == name }
+                    ?: return@withProject toolResult("No Action class named $name.", isError = true)
+                if (found.bodyError != null || found.definition.body == null) {
+                    return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
+                }
+                val sourceDir = File(found.file.virtualFilePath).parentFile
+                val assemblyName = "$name${com.genovich.visualide.actions.ActionDefinition.ASSEMBLY_SUFFIX}"
+                if (!File(sourceDir, "$assemblyName.kt").exists()) {
+                    return@withProject toolResult("No $assemblyName.kt next to $name: the recorder wraps it. Run `generate` with write=true first.", isError = true)
+                }
+                val packageName = found.file.packageFqName.asString()
+                val packagePath = packageName.replace('.', File.separatorChar)
+                val testDir = arguments.string("test_dir")?.let { root.resolve(it).toFile().resolve(packagePath) }
+                    ?: sourceDir.path.let { path ->
+                        val marker = "${File.separator}src${File.separator}main${File.separator}"
+                        if (marker !in path) return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
+                        File(path.replaceFirst(marker, "${File.separator}src${File.separator}test${File.separator}"))
+                    }
+                val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
+                testDir.mkdirs()
+                val written = listOf(
+                    File(testDir, "${Recording.JOURNAL_CLASS}.kt").apply { writeText(header + Recording.journalSource()) },
+                    File(testDir, "$name${Recording.SUFFIX}.kt").apply { writeText(header + Recording.generate(found.definition, packageName)) },
+                )
+                val qualifiedName = if (packageName.isEmpty()) name else "$packageName.$name"
+                toolResult(buildString {
+                    append("Wrote:\n").append(written.joinToString("\n") { "  ${root.relativizeOrSelf(it.toPath())}" })
+                    append("\n\nIn a test:\n")
+                    append("  val journal = ${Recording.JOURNAL_CLASS}(\"$qualifiedName\")\n")
+                    append("  val action = $name${Recording.SUFFIX}(journal = journal, /* the same arguments as $assemblyName */)\n")
+                    append("  try { action(input) } finally { journal.writeTo(java.io.File(\"build/visual-ide/journals/<run>.journal.json\")) }\n")
+                    append("Then trace_run with that journal.")
+                }, isError = false)
             }
         },
         Tool(
