@@ -221,9 +221,6 @@ object Checker {
      * its own line: what the `functions-based` skill teaches, said where it went wrong.
      */
     private fun hintsIn(invoke: KtNamedFunction): List<Pair<Int, String>> = buildList {
-        (invoke.bodyExpression as? KtBlockExpression)?.takeIf { it.statements.size > 1 }?.let { block ->
-            add(block.textOffset to "write `invoke` as one expression, `= run { val step1 = ...; ...; stepN }`: the model would drop every statement before the `return`.")
-        }
         invoke.collectDescendantsOfType<KtBinaryExpression>().forEach {
             when (it.operationReference.getReferencedName()) {
                 "to" -> add(it.textOffset to "write the pair as a dot call, `${it.left?.text}.to(${it.right?.text})`, not infix `to`.")
@@ -234,42 +231,11 @@ object Checker {
             add(it.textOffset to "no `if` in the shape: branch with `when (val branch = ...) { is Case -> ... }` over a sealed type.")
         }
         invoke.collectDescendantsOfType<KtWhenExpression>().forEach { whenExpression ->
-            if (whenExpression.subjectVariable == null) {
-                add(whenExpression.textOffset to "bind the subject: `when (val branch = ${whenExpression.subjectExpression?.text ?: "..."}) {`.")
-            }
             whenExpression.entries.filter { !it.isElse }.forEach { entry ->
                 if (entry.conditions.singleOrNull() !is KtWhenConditionIsPattern) {
                     add(entry.textOffset to "one `is Case ->` check per arm (one sealed case each), not `${entry.conditions.joinToString { it.text }}`.")
                 }
             }
-        }
-        invoke.collectDescendantsOfType<KtLambdaExpression>().forEach { lambda ->
-            val parameter = lambda.valueParameters.singleOrNull()
-            // A loop step is a trailing lambda; a race's branches sit in the parentheses and may name theirs.
-            if (parameter != null && parameter.name != "state" && lambda.parent is KtLambdaArgument) {
-                add(lambda.textOffset to "name the loop step's parameter `state` (`{ state -> ... }`), not `${parameter.name}`.")
-            }
-            val statements = lambda.bodyExpression?.statements.orEmpty()
-            val isRun = ((lambda.parent as? KtLambdaArgument)?.parent as? KtCallExpression)?.calleeExpression?.text == "run"
-            if (!isRun && statements.size > 1) {
-                add(lambda.textOffset to "a lambda body is one expression: wrap these steps in `run { val step1 = ...; ...; stepN }`.")
-            }
-            if (isRun) blockHints(statements)
-        }
-        invoke.collectDescendantsOfType<KtWhenExpression>().flatMap { it.entries }.forEach { entry ->
-            (entry.expression as? KtBlockExpression)?.let { block ->
-                add(block.textOffset to "write the arm's steps as `is Case -> run { ... }`, not a bare block.")
-            }
-        }
-    }
-
-    private fun MutableList<Pair<Int, String>>.blockHints(statements: List<org.jetbrains.kotlin.psi.KtExpression>) {
-        statements.dropLast(1).filter { it !is KtProperty }.forEach {
-            add(it.textOffset to "every step but the last is a named value: `val stepN = ${it.text.lineSequence().first()}`.")
-        }
-        val last = statements.lastOrNull()
-        if (statements.size > 1 && last != null && last !is KtNameReferenceExpression) {
-            add(last.textOffset to "end the `run { }` block with the name of its last `val` (bind `${last.text.lineSequence().first()}` to a `val` first).")
         }
     }
 

@@ -7,10 +7,20 @@ import com.genovich.visualide.analysis.Lambda
 import com.genovich.visualide.analysis.Reference
 import com.genovich.visualide.analysis.Stmt
 import com.genovich.visualide.analysis.ValStmt
+import com.genovich.visualide.analysis.nestedPortCalls
 
 data class Passing(
     val body: List<ActionLayout> = emptyList(),
+    /**
+     * The names the code gave its steps (`val next = …`), by position; null or missing means the
+     * positional `stepN`. Empty for canonical code, so a hand-built `Passing(steps)` equals a parsed
+     * one. A later [Ref] reads a step by this name. Build through [of] to keep it normalized.
+     */
+    val bindings: List<String?> = emptyList(),
 ) : ActionLayout {
+
+    /** Step [index]'s name: the code's own, or `stepN`. */
+    fun nameOf(index: Int): String = bindings.getOrNull(index) ?: defaultName(index)
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
         yield(this@Passing)
@@ -28,7 +38,7 @@ data class Passing(
     override fun generate(input: String): String = body
         .takeIf { it.isNotEmpty() }
         ?.let { steps ->
-            val stepNames = steps.indices.map { "step${it + 1}" }
+            val stepNames = steps.indices.map { nameOf(it) }
             val valDeclarations = steps.mapIndexed { index, layout ->
                 val previousValue = if (index == 0) input else stepNames[index - 1]
                 "    val ${stepNames[index]} = ${layout.generate(previousValue)}"
@@ -51,7 +61,7 @@ data class Passing(
         observe: ActionLayout.TypeObserver,
     ): String = body.foldIndexed(input) { index, previousType, layout ->
         layout.inferType(previousType, fresh, ports, scope, observe)
-            .also { stepType -> scope["step${index + 1}"] = stepType }
+            .also { stepType -> scope[nameOf(index)] = stepType }
     }
 
     companion object : ActionLayout.ExpressionParser<Passing> {
@@ -67,35 +77,69 @@ data class Passing(
                 .single()
                 .let { checkNotNull(it as? Lambda) { "the single argument should be a lambda" } }
                 .statements
-                .let { parseStatements(it) }
-                .let { Passing(it) }
+                .let { parseBlock(it) }
+                .let { it as? Passing ?: Passing(listOf(it)) }
         }.recoverCatching {
             throw Exception("failed to parse ${Passing::class.qualifiedName}", it)
         }
 
+        fun defaultName(index: Int) = "step${index + 1}"
+
         /**
-         * Recovers the step list from a `run { }` body's statements: every statement but the last
-         * must be a named `val` binding, and the trailing statement must be a bare reference to the
-         * last binding's name (design.md §2.7's normal form — see [generate]).
+         * [first], then [then] on its result: how a nested call reads (`f(g(x))` is `g`, then `f`).
+         * An unnamed sequence is extended rather than nested, so it reads like the steps written out.
          */
-        private fun parseStatements(statements: List<Stmt>): List<ActionLayout> {
-            check(statements.isNotEmpty()) { "run block should not be empty" }
-            val valStatements = statements.dropLast(1).map { statement ->
-                checkNotNull(statement as? ValStmt) { "expected a val binding, got `${statement.sourceText}`" }
+        fun then(first: ActionLayout, then: ActionLayout): Passing =
+            if (first is Passing && first.bindings.isEmpty()) of(first.body + then) else of(listOf(first, then))
+
+        /**
+         * A call's single [argument] as the step before the call, or null when it is just the
+         * value flowing in (a name, a literal: the model takes the previous step). An argument that
+         * doesn't parse but calls a port is an error: dropping it would drop that call.
+         */
+        fun argumentStep(argument: Expr): ActionLayout? {
+            val parsed = ActionLayout.parse(argument)
+            parsed.getOrNull()?.let { return it.takeUnless { layout -> layout is Ref } }
+            argument.nestedPortCalls.firstOrNull()?.let { nested ->
+                throw Exception(
+                    "its argument `${argument.sourceText}` calls the port `${nested.receiver?.sourceText}` but doesn't fit the shape: bind its parts as steps of their own",
+                    parsed.exceptionOrNull(),
+                )
             }
-            val trailing =
-                checkNotNull(statements.last() as? ExprStmt) { "expected a trailing expression" }
-            val lastStepName = checkNotNull(valStatements.lastOrNull()?.name) {
-                "run block should declare at least one step"
+            return null
+        }
+
+        /** A [Passing] whose [bindings] keep only the names that differ from `stepN`. */
+        fun of(steps: List<ActionLayout>, names: List<String?> = emptyList()): Passing {
+            val bindings = steps.indices.map { i -> names.getOrNull(i)?.takeIf { it != defaultName(i) } }
+            return Passing(steps, bindings.dropLastWhile { it == null })
+        }
+
+        /**
+         * A block of statements, as code writes it in a `run { }`, a loop step, a race branch or a
+         * `when` arm: one expression is that expression's node; several are a sequence whose steps
+         * are the statements in order. `val x = …` names its step `x`; a bare statement
+         * (`article(next.first)`) is a step whose result nobody reads. A trailing reference to the
+         * last `val` is the canonical `run { val step1 = …; step1 }` ending and adds no step.
+         */
+        fun parseBlock(statements: List<Stmt>): ActionLayout {
+            check(statements.isNotEmpty()) { "the block is empty" }
+            (statements.singleOrNull() as? ExprStmt)?.let { only ->
+                return checkNotNull(ActionLayout.parse(only.expr).getOrThrow()) { "failed to convert `${only.sourceText}` to an ActionLayout" }
             }
-            check((trailing.expr as? Reference)?.resolvedName == lastStepName) {
-                "trailing expression should reference the last step (`$lastStepName`)"
-            }
-            return valStatements.map { valStatement ->
-                checkNotNull(ActionLayout.parse(valStatement.initializer).getOrThrow()) {
-                    "failed to convert `${valStatement.sourceText}` to an ActionLayout"
+            val last = statements.last()
+            val previousName = (statements.getOrNull(statements.size - 2) as? ValStmt)?.name
+            val trailingRef = last is ExprStmt && previousName != null &&
+                (last.expr as? Reference)?.resolvedName == previousName
+            val stepStatements = if (trailingRef) statements.dropLast(1) else statements
+            val steps = stepStatements.map { statement ->
+                val expr = when (statement) {
+                    is ValStmt -> statement.initializer
+                    is ExprStmt -> statement.expr
                 }
+                checkNotNull(ActionLayout.parse(expr).getOrThrow()) { "failed to convert `${statement.sourceText}` to an ActionLayout" }
             }
+            return of(steps, stepStatements.map { (it as? ValStmt)?.name })
         }
     }
 }

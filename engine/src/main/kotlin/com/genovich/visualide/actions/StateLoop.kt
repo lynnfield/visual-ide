@@ -7,7 +7,6 @@ import com.genovich.visualide.analysis.Lambda
 import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.analysis.SealedCase
 import com.genovich.visualide.analysis.TypeShape
-import com.genovich.visualide.analysis.singleReturnExpression
 import com.genovich.visualide.types.TYPE_NOTHING
 
 /**
@@ -25,6 +24,8 @@ import com.genovich.visualide.types.TYPE_NOTHING
 data class StateLoop(
     val kind: LoopKind,
     val body: ActionLayout? = null,
+    /** The step lambda's parameter: `state` when generated, whatever the code named it otherwise. */
+    val stateName: String = STATE_NAME,
 ) : ActionLayout {
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
@@ -33,8 +34,8 @@ data class StateLoop(
     }
 
     override fun generate(input: String): String = """
-        |${kind.fqName}($input) { $STATE_NAME ->
-        |    ${(body?.generate(STATE_NAME) ?: TodoStub.generate()).replace("\n", "\n    ")}
+        |${kind.fqName}($input) { $stateName ->
+        |    ${(body?.generate(stateName) ?: TodoStub.generate()).replace("\n", "\n    ")}
         |}
     """.trimMargin()
 
@@ -52,19 +53,22 @@ data class StateLoop(
     ): String {
         val exitKey = Construct.scopeKeyOf(kind.exit)
         val outerExit = scope.remove(exitKey)
-        val outerState = scope.put(STATE_NAME, input)
+        val outerState = scope.put(stateName, input)
 
         body?.inferType(input, fresh, ports, scope, observe)
         val result = scope.remove(exitKey) ?: TYPE_NOTHING
 
         outerExit?.let { scope[exitKey] = it }
-        if (outerState != null) scope[STATE_NAME] = outerState else scope.remove(STATE_NAME)
+        if (outerState != null) scope[stateName] = outerState else scope.remove(stateName)
         return result
     }
 
     companion object : ActionLayout.ExpressionParser<StateLoop> {
         /** The step lambda's parameter, fixed so parsing needs no user-chosen name (design.md §2.7). */
         const val STATE_NAME = "state"
+
+        /** A lambda's implicit parameter. */
+        const val IMPLICIT_PARAMETER = "it"
 
         override fun parse(expression: Expr): Result<StateLoop> = runCatching {
             // Fully qualified as generated, or imported as people and agents write it.
@@ -73,11 +77,9 @@ data class StateLoop(
             val kind = checkNotNull(LoopKind.of(signature)) { "${signature.fqName} is not a state-loop shape" }
             check(call.arguments.size == 2) { "a state loop takes the initial state and a step lambda" }
             val step = checkNotNull(call.arguments[1] as? Lambda) { "the step should be a lambda" }
-            check(step.parameterNames == listOf(STATE_NAME)) { "the step lambda should be `{ $STATE_NAME -> … }`" }
-            val body = checkNotNull(step.singleReturnExpression) { "step body should be a single expression" }
-                .let { ActionLayout.parse(it) }
-                .getOrThrow()
-            StateLoop(kind, body)
+            check(step.parameterNames.size <= 1) { "the step lambda takes the state only" }
+            // `{ state -> … }` as generated; any name, or none (`it`), as written.
+            StateLoop(kind, Passing.parseBlock(step.statements), step.parameterNames.singleOrNull() ?: IMPLICIT_PARAMETER)
         }.recoverCatching {
             throw Exception("failed to parse ${StateLoop::class.qualifiedName}", it)
         }

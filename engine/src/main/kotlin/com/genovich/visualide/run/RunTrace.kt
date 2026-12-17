@@ -128,11 +128,12 @@ data class RunTrace(
             return when (node.kind) {
                 "Action" -> call(node, input)
                 "Passing" -> {
+                    val names = node.attrs["names"]?.split(",")
                     var scope = env
                     var value = input
                     node.children.forEachIndexed { i, child ->
                         value = walk(child, value, scope)
-                        scope = scope + ("step${i + 1}" to value)
+                        scope = scope + ((names?.getOrNull(i) ?: "step${i + 1}") to value)
                     }
                     value
                 }
@@ -148,12 +149,14 @@ data class RunTrace(
                         ?: diverge(id, "can't tell which arm runs: the value it switches on (${input.text ?: "unknown"}) wasn't recorded")
                     val arm = node.children.indices.firstOrNull { i -> node.attrs["case$i"]?.let(subject.value::isA) == true }
                         ?: diverge(id, "the recorded ${subject.value.text} (${subject.value.type}) is none of the cases: the flow would reach `else -> TODO`")
-                    walk(node.children[arm], input, env + ("branch" to input))
+                    walk(node.children[arm], input, env + ((node.attrs["binds"] ?: "branch") to input))
                 }
 
                 "StateLoop" -> loop(node, input, env)
                 "EndlessLoop" -> endless(node, input, env)
                 "ScopeCall" -> if (node.attrs["returns"] == "Nothing") forever(node, input, env) else walk(node.children.single(), input, env)
+                // The journal holds values as text, not objects: a property of one isn't known.
+                "Project" -> V.Unknown
                 "Construct" -> V.Constructed(node.attrs["fqName"] ?: node.label, input)
                 "Todo" -> diverge(id, "the run reaches an empty arm (TODO)")
                 // Its branches run at once and their calls interleave in the journal: not traced yet.
@@ -170,7 +173,7 @@ data class RunTrace(
             var empty = 0
             while (true) {
                 val before = next
-                val step = walk(node.children.single(), state, env + ("state" to state))
+                val step = walk(node.children.single(), state, env + ((node.attrs["binds"] ?: "state") to state))
                 val built = step as? V.Constructed ?: diverge(node.id, "the step didn't end with ${again ?: "again"} or ${exit ?: "exit"}")
                 when (built.fqName) {
                     again -> state = built.inner
@@ -187,7 +190,7 @@ data class RunTrace(
             var empty = 0
             while (true) {
                 val before = next
-                state = walk(node.children.single(), state, env + ("state" to state))
+                state = walk(node.children.single(), state, env + ((node.attrs["binds"] ?: "state") to state))
                 if (next == before && ++empty > MAX_EMPTY_ITERATIONS) diverge(node.id, "the loop goes round without calling any port")
             }
         }

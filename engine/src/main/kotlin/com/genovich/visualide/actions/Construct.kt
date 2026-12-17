@@ -1,7 +1,6 @@
 package com.genovich.visualide.actions
 
 import com.genovich.visualide.analysis.Expr
-import com.genovich.visualide.analysis.nestedPortCalls
 import com.genovich.visualide.analysis.FunctionSignature
 import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.analysis.SealedCase
@@ -36,21 +35,20 @@ data class Construct(val kind: ConstructKind) : ActionLayout {
         return if (kind.isGeneric) "${kind.fqName}<$input>" else kind.fqName
     }
 
-    companion object : ActionLayout.ExpressionParser<Construct> {
+    companion object : ActionLayout.ExpressionParser<ActionLayout> {
         /** Not a valid identifier, so it can never collide with a [Ref] name in the same scope. */
         fun scopeKeyOf(kind: ConstructKind): String = "construct:${kind.fqName}"
 
-        override fun parse(expression: Expr): Result<Construct> = runCatching {
+        override fun parse(expression: Expr): Result<ActionLayout> = runCatching {
             // Generated fully qualified (design.md D6): `pkg.Outer.Case(x)` is a qualified call
             // whose selector is the constructor call itself; imported, it's `Case(x)` or `Outer.Case(x)`.
             val call = checkNotNull(expression.topLevelCall) { "not a call expression" }
             val signature = checkNotNull(call.signature) { "callee did not resolve" }
             check(signature.isConstructor) { "${signature.fqName} is not a constructor" }
             check(call.arguments.size == 1) { "Construct takes exactly one argument" }
-            call.arguments.single().nestedPortCalls.firstOrNull()?.let { nested ->
-                error("its argument calls the port `${nested.receiver?.sourceText}`: the model would drop that call. Make it a step of its own and construct from its result")
-            }
-            Construct(checkNotNull(ConstructKind.of(signature)) { "unsupported constructor shape" })
+            val construct = Construct(checkNotNull(ConstructKind.of(signature)) { "unsupported constructor shape" })
+            // `OneOf.First(show(x))`: the argument's node, then the constructor.
+            Passing.argumentStep(call.arguments.single())?.let { Passing.then(it, construct) } ?: construct
         }.recoverCatching {
             throw Exception("failed to parse ${Construct::class.qualifiedName}", it)
         }

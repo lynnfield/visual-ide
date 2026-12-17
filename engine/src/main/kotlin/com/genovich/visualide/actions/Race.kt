@@ -4,7 +4,6 @@ import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.FunctionSignature
 import com.genovich.visualide.analysis.Lambda
 import com.genovich.visualide.analysis.TypeShape
-import com.genovich.visualide.analysis.singleReturnExpression
 import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.types.TYPE_NOTHING
 
@@ -16,7 +15,8 @@ import com.genovich.visualide.types.TYPE_NOTHING
  *
  * Nothing here names a library: [kind] is inferred from the signature shape
  * `fun <I, O> f(input: I, b1: (I) -> O, b2: (I) -> O, vararg more: (I) -> O): O`. Each branch is a
- * lambda; inside it the race's input is `it` (any parameter name parses, like a port call's argument).
+ * lambda; inside it the race's input is `it` (any parameter name parses, like a port call's argument),
+ * and its body is one expression or a block of steps.
  */
 data class Race(
     val kind: RaceKind,
@@ -65,9 +65,7 @@ data class Race(
             val branches = call.arguments.drop(1).mapIndexed { i, argument ->
                 val lambda = checkNotNull(argument as? Lambda) { "branch ${i + 1} should be a lambda" }
                 check(lambda.parameterNames.size <= 1) { "branch ${i + 1} should take the race's input only" }
-                checkNotNull(lambda.singleReturnExpression) { "branch ${i + 1}'s body should be a single expression" }
-                    .let { ActionLayout.parse(it) }
-                    .getOrThrow()
+                Passing.parseBlock(lambda.statements)
             }
             Race(kind, branches)
         }.recoverCatching {

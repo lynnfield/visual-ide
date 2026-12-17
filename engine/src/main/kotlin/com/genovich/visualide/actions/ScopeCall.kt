@@ -6,7 +6,6 @@ import com.genovich.visualide.analysis.FunctionSignature
 import com.genovich.visualide.analysis.Lambda
 import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.analysis.TypeShape
-import com.genovich.visualide.analysis.singleReturnExpression
 import com.genovich.visualide.types.TYPE_NOTHING
 
 /**
@@ -61,9 +60,7 @@ data class ScopeCall(
                 .also { check(it.size == 1) { "selector should have only one argument" } }
                 .single()
                 .let { checkNotNull(it as? Lambda) { "the single argument should be a lambda" } }
-                .let { checkNotNull(it.singleReturnExpression) { "lambda body should be a single return expression" } }
-                .let { ActionLayout.parse(it) }
-                .getOrThrow()
+                .let { Passing.parseBlock(it.statements) }
                 .let { ScopeCall(kind, it) }
         }.recoverCatching {
             throw Exception("failed to parse ${ScopeCall::class.qualifiedName}", it)

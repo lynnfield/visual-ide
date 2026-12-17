@@ -83,22 +83,25 @@ class GuessGame(
    earlier step).
 5. **Pair**: `a.to(b)`, a dot call. Never infix `a to b`.
 6. **Branch**: `when (val branch = previous) { is CaseA -> ...; is CaseB -> ...; else -> TODO("implement body") }`
-   over a sealed type. Bind the subject to `branch`, one `is` check per arm, each arm a single
-   expression (a port call or `run { }`), and the trailing `else -> TODO(...)`.
+   over a sealed type, one `is` check per arm. The generated form binds `branch` and ends with
+   `else -> TODO(...)`; `when (val loaded = load(x))`, `when (next)` and arms that are blocks of
+   steps read the same.
 7. **Construct**: a one-argument constructor call such as `OneOf.First(x)`.
 8. **Library nodes** (call the `palette` tool for what the classpath offers):
    - `updateLoopUntil(previous) { state -> ... }`: a loop with state. The step lambda's parameter is
-     named `state`, its body is one expression (usually `run { }`), and each step ends in
+     `state` as generated (any name reads), its body one expression or a block of steps, and each step ends in
      `OneOf.First(nextState)` to loop again or `OneOf.Second(result)` to exit.
    - `whileActive { ... }`: repeats its block until the coroutine is cancelled.
    - `updateLoop(previous) { state -> ... }`: a loop that never returns; whatever the step returns
      is the next `state`. A step that ignores the state may leave the parameter out.
    - `parallel(previous, { ... }, { ... }, ...)`: a race. Every branch gets the same input, the
      first to finish wins and the others are cancelled (a screen waiting for one of several user
-     actions). Each branch is one expression; name its parameter freely or use `it`.
+     actions). Each branch is one expression or a block; name its parameter freely or use `it`.
 
-A port call's argument is the value flowing in, never another port call: `f(g(x))` must be two
-steps, `val step1 = g(x)` then `val step2 = f(step1)`, or the check reports it.
+Nested calls read as steps: `f(g(x))` is `g`, then `f`, and `show(loaded.first)` reads the
+property, then calls `show`. A port call the flow can't place, inside a constructor with several
+arguments or an operator (`ArticleState(post, post.id in getFavorites(Unit))`), is reported: bind it
+as a step of its own and build the value in a port.
 
 Write the ports and the class with their real types, as above: the engine reads them from the
 class and keeps them in everything it generates and in the flow the user reviews (each box shows

@@ -149,12 +149,11 @@ class CheckerTest {
 
     @Test
     fun `freely written GuessGame gets one anchored hint per grammar point`() {
+        // Since M6 the engine reads a loop parameter named freely, a block of steps and an unbound
+        // `when (x)`: what is left is the infix `to` and the arms that aren't `is` checks.
         assertThat(problemsIn("AgentNatural.kt")).containsExactly(
-            "13:9 AgentNatural.invoke doesn't match the functions-based shape at `updateLoopUntil(input) { secret ->`: no node parser accepts it.",
-            "13:32 name the loop step's parameter `state` (`{ state -> ... }`), not `secret`.",
-            "13:32 a lambda body is one expression: wrap these steps in `run { val step1 = ...; ...; stepN }`.",
             "15:38 write the pair as a dot call, `secret.to(guess)`, not infix `to`.",
-            "17:13 bind the subject: `when (val branch = comparison) {`.",
+            "17:13 AgentNatural.invoke doesn't match the functions-based shape at `when (comparison) {`: no node parser accepts it.",
             "18:17 one `is Case ->` check per arm (one sealed case each), not `TooLow, TooHigh`.",
             "19:17 one `is Case ->` check per arm (one sealed case each), not `Correct`.",
         )
@@ -179,9 +178,9 @@ class CheckerTest {
 
     @Test
     fun `the report reads as file, line, column, kind and message`() {
-        assertThat(report.format().lines().first()).isEqualTo("10 problems (0 compiler, 10 shape):")
+        assertThat(report.format().lines().first()).isEqualTo("7 problems (0 compiler, 7 shape):")
         assertThat(report.format())
-            .contains("\n${File(specimens, "AgentNatural.kt").path}:13:9: shape: AgentNatural.invoke doesn't match")
+            .contains("\n${File(specimens, "AgentNatural.kt").path}:17:13: shape: AgentNatural.invoke doesn't match")
             .doesNotContain("../")
     }
 }

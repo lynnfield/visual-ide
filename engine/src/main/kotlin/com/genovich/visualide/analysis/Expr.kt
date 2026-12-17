@@ -27,6 +27,18 @@ data class Reference(
     override val resolvedQualifiedName: String?,
 ) : Expr
 
+/**
+ * An expression the IR has no shape for (an operator, an `if`, a string template…), kept with the
+ * calls found inside it, so a node can still tell that it hides a port call rather than drop it.
+ */
+data class Opaque(
+    override val sourceText: String,
+    /** The outermost calls inside it, converted. */
+    val calls: List<Expr>,
+    override val resolvedName: String? = null,
+    override val resolvedQualifiedName: String? = null,
+) : Expr
+
 /** `receiver.method(arguments)` or a receiver-less call, e.g. `readGuess(it)`, `TODO()`. */
 data class Call(
     override val sourceText: String,
@@ -117,6 +129,8 @@ data class WhenExpr(
     val cases: List<WhenCase>,
     override val resolvedName: String? = null,
     override val resolvedQualifiedName: String? = null,
+    /** An unbound subject, `when (next) { … }`; null when bound (see [subjectInitializer]) or absent. */
+    val subject: Expr? = null,
 ) : Expr
 
 /**
@@ -146,5 +160,6 @@ val Expr.nestedPortCalls: List<Call>
         is Call -> listOfNotNull(this.takeIf { it.methodName == "invoke" && it.receiver != null }) +
             receiver?.nestedPortCalls.orEmpty() + arguments.flatMap { it.nestedPortCalls }
         is QualifiedCall -> receiver.nestedPortCalls + selector.nestedPortCalls
+        is Opaque -> calls.flatMap { it.nestedPortCalls }
         else -> emptyList()
     }

@@ -83,3 +83,41 @@ already asks for, not library shapes; step 2 brings them into the shape with the
   port call input as the race's input, as it does for every port call.
 - Android's `androidx.compose.runtime.remember` has the scope-call shape and shows up in the palette.
 - The IntelliJ plugin's UAST adapter still keeps only the `return` of a block body; it is frozen.
+
+## Step 2: the forms JetNews is written in
+
+Vladimir chose (2026-12-17) to have the engine read JetNews's library shapes as written, then
+(recommended mix) the language forms agents commonly write, leaving the rare ones for Claude to
+rewrite with the hook on.
+
+### What the engine reads now
+
+- **Nested calls.** `f(g(x))` is `g`, then `f`: a `Passing` built by `Passing.then`. Same for a
+  constructor (`OneOf.First(show(x))`) and a `when` subject (`when (val loaded = load(input))`),
+  which used to drop `load` silently. A plain name as the argument is still "the value flowing in".
+- **Property reads**: `Project` (design.md §2.5), `loaded.first`. Generated as its own step.
+- **Blocks anywhere.** `run { }`, a loop step, a race branch, a `when` arm and a multi-statement
+  `invoke` body are all `Passing.parseBlock`: `val x = …` names a step (kept in `Passing.bindings`
+  and regenerated as written), a bare statement is a step nobody reads.
+- **Names as written.** Loops keep their parameter's name (`{ posts -> }`, or `it`), `Branch` its
+  subject's (`when (val loaded = …)`, or the name in `when (next)`); refs to them resolve in the graph
+  and in `RunTrace`.
+- **Hidden port calls fail.** An expression the IR has no shape for (an operator, `if`) is now
+  `Opaque`, which keeps the calls inside it, so `ArticleState(post, post.id in getFavorites(Unit))`
+  fails instead of reading as a bare `showArticle` with `getFavorites` gone.
+
+### After
+
+**3 of 8 flows** parse correctly: `JetNews`, `ArticleFeature`, `LoadAndShow` (it parsed before
+too, without its `show` port). Four of the five left fail on one construct each:
+
+| Class | Construct | Fix in JetNews |
+|---|---|---|
+| `ShowArticle` | `ArticleState(post, post.id in getFavorites(Unit))` | a step for the favorites, a port that builds the state |
+| `ShowHome` | `HomeState(p, getFavorites(Unit))` | same |
+| `ShowInterests` | `InterestsState(input, getSelectedTopics(Unit))` | same |
+| `Refresh` | `if (showError(…)) OneOf.First(Unit) else OneOf.Second(input)` | `showError` answers a sealed type, `when` over it |
+| `LoadInterests` | `coroutineScope { async … await }` | three loads in sequence, or a library "all" node |
+
+Free GuessGame (`CheckerTest`'s `AgentNatural`) now fails only on the infix `to` and its
+object-equality arms, down from seven grammar points.

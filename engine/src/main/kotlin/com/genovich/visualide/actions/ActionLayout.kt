@@ -82,6 +82,7 @@ interface ActionLayout : Iterable<ActionLayout> {
                 EndlessLoop,
                 Race,
                 Construct,
+                Project,
                 Passing,
                 TodoStub,
                 Ref,

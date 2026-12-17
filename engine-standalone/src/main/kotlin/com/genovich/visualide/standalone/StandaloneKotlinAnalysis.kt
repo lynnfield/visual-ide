@@ -12,6 +12,7 @@ import com.genovich.visualide.analysis.ExprStmt
 import com.genovich.visualide.analysis.FunctionInfo
 import com.genovich.visualide.analysis.FunctionSignature
 import com.genovich.visualide.analysis.Lambda
+import com.genovich.visualide.analysis.Opaque
 import com.genovich.visualide.analysis.QualifiedCall
 import com.genovich.visualide.analysis.Reference
 import com.genovich.visualide.analysis.SealedCase
@@ -48,6 +49,8 @@ import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.resolution.KtResolvable
 import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
+import org.jetbrains.kotlin.psi.psiUtil.parents
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
@@ -85,8 +88,7 @@ object StandaloneKotlinAnalysis {
             invokeBody = ktClass.declarations
                 .filterIsInstance<KtNamedFunction>()
                 .firstOrNull { it.name == "invoke" }
-                ?.let { returnedExpression(it) }
-                ?.let { toExpr(it) },
+                ?.let { invokeBodyOf(it) },
             diagramChecksum = symbol?.annotations?.get(DIAGRAM)?.firstOrNull()
                 ?.arguments?.firstOrNull { it.name.asString() == "checksum" }
                 ?.let { ((it.expression as? KaAnnotationValue.ConstantValue)?.value as? KaConstantValue.StringValue)?.value },
@@ -139,16 +141,30 @@ object StandaloneKotlinAnalysis {
         parameters = function.valueParameters.map { parameter ->
             FunctionInfo.Parameter(parameter.name, parameter.defaultValue?.let { toExpr(it) })
         },
-        bodyExpression = returnedExpression(function)?.let { toExpr(it) },
+        bodyExpression = invokeBodyOf(function),
     )
 
-    /** UAST turns `= expr` into `{ return expr }`; both reduce to the returned expression here. */
-    private fun returnedExpression(function: KtDeclarationWithBody): KtExpression? =
+    /**
+     * `= expr` is that expression; `{ return expr }` too. A longer block (`{ wait(Unit); return loop(…) }`)
+     * reads as the `run { }` it means, its statements the steps, so none is dropped.
+     */
+    private fun invokeBodyOf(function: KtDeclarationWithBody): Expr? =
         when (val body = function.bodyExpression) {
-            // Only `{ return <expr> }`: statements before the return would be dropped without a
-            // trace, so a longer block is handed on whole, where no node parser accepts it.
-            is KtBlockExpression -> if (body.statements.size > 1) body else body.statements.filterIsInstance<KtReturnExpression>().firstOrNull()?.returnedExpression
-            else -> body
+            is KtBlockExpression -> when {
+                body.statements.size > 1 -> analyze(body) {
+                    Call(
+                        sourceText = body.text,
+                        resolvedName = "run",
+                        resolvedQualifiedName = "kotlin.run",
+                        methodName = "run",
+                        receiver = null,
+                        arguments = listOf(Lambda(body.text, body.statements.map { toStmt(it) })),
+                    )
+                }
+                else -> body.statements.filterIsInstance<KtReturnExpression>().firstOrNull()?.returnedExpression?.let { toExpr(it) }
+            }
+            null -> null
+            else -> toExpr(body)
         }
 
     fun toExpr(expression: KtExpression): Expr = analyze(expression) { toExprIn(expression) }
@@ -185,6 +201,7 @@ object StandaloneKotlinAnalysis {
                     sourceText = sourceText,
                     subjectName = subject?.name,
                     subjectInitializer = subject?.initializer?.let { toExprIn(it) },
+                    subject = if (subject == null) expression.subjectExpression?.let { toExprIn(it) } else null,
                     cases = expression.entries.map { entry ->
                         val isPattern = entry.conditions.singleOrNull() as? KtWhenConditionIsPattern
                         val caseType = isPattern?.typeReference?.let { (it.type as? KaClassType)?.classId?.asFqNameString() }
@@ -210,7 +227,14 @@ object StandaloneKotlinAnalysis {
                 Reference(sourceText, nameOf(resolved), kotlinFqNameOf(resolved))
             }
 
-            else -> Reference(sourceText, null, null)
+            // No shape for it, but the calls inside are kept: a port call in `x in getFavorites(Unit)`
+            // must not vanish with the operator around it.
+            else -> Opaque(
+                sourceText,
+                expression.collectDescendantsOfType<KtCallExpression> { call ->
+                    call.parents.takeWhile { it != expression }.none { it is KtCallExpression }
+                }.map { toExprIn(it) },
+            )
         }
     }
 
