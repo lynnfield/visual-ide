@@ -172,6 +172,11 @@ To check the order of screens rather than each port alone, collect `ui.screen` i
 7. Call `show_flow` so the user can review the flow. Where the host shows MCP Apps the diagram
    appears in the conversation; otherwise give the user the HTML file it wrote.
 
+## Recording a run
+
+To reproduce a bug, prove a fix or explain what a run did, record its port calls and replay them:
+the `replay` skill (`record`, `trace_run`, `replay`).
+
 ## Limits of this version
 
 - A port whose type isn't written as `Action<In, Out>` (a type alias, a subclass) gets a type

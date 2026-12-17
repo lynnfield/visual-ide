@@ -77,7 +77,9 @@ question — before grepping or reading files blind:
 - **`docs/record-replay.md`** — M5, record and replay at T-functions: the `visual-ide.journal`
   format, `RunTrace` (a recorded run's port calls placed on the flow by walking the graph, and where
   a change makes the code diverge from it), the `trace_run` MCP tool, and the recorder (`record`
-  writes a generated `RunJournal.kt` + `<Name>Recording.kt` into the project's tests).
+  writes a generated `RunJournal.kt` + `<Name>Recording.kt` into the project's tests), the run view
+  (`trace_run` as an MCP App) and `replay` (a journal as a generated regression test), plus the
+  `replay` skill.
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 
