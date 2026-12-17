@@ -11,7 +11,8 @@ Built as stacked steps:
    MCP tool.
 2. **Recorder**: the `record` tool writes a generated `RunJournal.kt` and `<Name>Recording.kt` into
    the project's tests, which write journals; no runtime library.
-3. **Run view**: `show_flow` lights up a recorded run's path, with the values at each T-function.
+3. **Run view**: `trace_run` is an MCP App too: the flow with the run on it (how often each step
+   ran, what never ran, the divergence), and `build/visual-ide/run.html`.
 4. **Replay**: a generated test answers T-functions from a journal and asserts what they were shown;
    the `replay` skill; the planted-bug demo.
 
@@ -128,6 +129,17 @@ committed journal is always a real recording, and `McpServerTest` traces that sa
     …
   Finished: the flow returned after exactly the recorded calls.
   ```
+
+## The run view (step 3)
+
+`trace_run` returns the project's graph with the traced definition first and a `run` object on it
+(`docs/graph-json.md`), as `structuredContent` for the MCP App (`ui://visual-ide/flow`, the same
+viewer as `show_flow` and `flow_diff`) and as `<project>/build/visual-ide/run.html` for hosts
+without MCP Apps. The viewer (`docs/viewer.md`) puts `×n` on each step that ran, fades what never
+ran (GuessGame's arms show which answers the player got), outlines the diverging step in red or
+the step it stopped at in dashed blue, and lists the calls in the side panel, each linked to its
+box. The planted bug above draws as: `askGuess` ran once, `compare` outlined red with the reason,
+everything after it faded.
 
 ## Limits
 

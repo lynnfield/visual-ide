@@ -48,6 +48,8 @@ data class FlowGraph(
         val code: Map<String, String>,
         /** Set by [FlowDiff.annotate]: what changed against a base revision (`flow_diff`). */
         val diff: FlowDiff.DefinitionDiff? = null,
+        /** Set by `trace_run`: a recorded run placed on this flow (M5, `docs/record-replay.md`). */
+        val run: com.genovich.visualide.run.RunTrace? = null,
     )
 
     data class Port(

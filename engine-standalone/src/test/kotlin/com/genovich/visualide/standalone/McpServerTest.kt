@@ -237,14 +237,20 @@ class McpServerTest {
             .contains("#0 0.0.0 askGuess [T]: 42 -> 50")
             .contains("#2 0.0.3.1.0 showResult [T]: TooHigh -> kotlin.Unit")
             .contains("#8 0.0.3.2.0 showResult [T]: Correct -> kotlin.Unit")
-            .endsWith("Finished: the flow returned after exactly the recorded calls.")
+            .contains("Finished: the flow returned after exactly the recorded calls.")
+            .contains("build/visual-ide/run.html")
+        val run = win["result"]!!.jsonObject["structuredContent"]!!.jsonObject["definitions"]!!.jsonArray.first().jsonObject["run"]!!.jsonObject
+        assertThat(run["status"]!!.jsonPrimitive.content).isEqualTo("finished")
+        assertThat(run["visits"]!!.jsonObject["0.0"]!!.jsonPrimitive.content).isEqualTo("3")
+        assertThat(run["calls"]!!.jsonArray).hasSize(9)
+        assertThat(File(project, "build/visual-ide/run.html").readText()).contains("\"run\"")
         assertThat(missing.isError()).isTrue()
 
         // A planted bug: compare gets the guess first. The old recording shows where it bites.
         val game = File(project, "src/main/kotlin/specimen/GuessGame.kt")
         game.writeText(game.readText().replace("val step2 = state.to(step1)", "val step2 = step1.to(state)"))
         val (changed) = serve(project, call(3, "trace_run", """{"journal":"journals/win.journal.json"}"""))
-        assertThat(changed.text()).endsWith("DIVERGED at 0.0.2 (recorded call #1): `compare` gets (50, 42) here, the recording has (42, 50)")
+        assertThat(changed.text()).contains("DIVERGED at 0.0.2 (recorded call #1): `compare` gets (50, 42) here, the recording has (42, 50)")
     }
 
     @Test
