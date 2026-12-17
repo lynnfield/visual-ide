@@ -70,6 +70,8 @@ question — before grepping or reading files blind:
   graph gets in (embedded, MCP Apps, postMessage, JS, file), how it reaches Claude, editing deferred.
 - **`docs/claude-plugin.md`** — M3, the Claude plugin v0 (`claude-plugin/`): the `functions-based` skill,
   the edit hook, the MCP server's tools, the engine launcher and release, line-anchored checks.
+- **`docs/port-types.md`** — M4 step 1: real port types. `DeclaredTypes` on the class IR, read by the
+  standalone adapter; `signature()` starts from them, generation and every graph node carry them.
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 
@@ -230,7 +232,8 @@ name, a `body: ActionLayout?`, derives constructor dependency ports automaticall
 walking the body's leaf `Action`s, threads type variables through `inferType` to produce a
 type-checking generated class, and (`portDefaults: Map<String, PortDefault>`)
 attaches each derived port's assembly-plane default, when it has one other than "required" (design.md
-§1.6, §5.1) — see "T-function recognition" below.
+§1.6, §5.1) — see "T-function recognition" below. `declaredTypes` (set by `parse` from the class's own
+source) seeds that inference, so a class written with real types keeps them (`docs/port-types.md`).
 
 ### Pluggable node palette (`actions/ScopeCall.kt`, `actions/NodePalette.kt`)
 

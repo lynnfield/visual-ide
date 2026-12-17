@@ -12,6 +12,7 @@ import com.genovich.visualide.actions.ScopeCall
 import com.genovich.visualide.actions.Show
 import com.genovich.visualide.actions.StateLoop
 import com.genovich.visualide.actions.Tuple
+import java.util.IdentityHashMap
 
 /**
  * The engine's graph JSON (`docs/graph-json.md`): what a viewer outside any IDE gets — the
@@ -99,13 +100,16 @@ data class FlowGraph(
         )
 
         fun definitionOf(definition: ActionDefinition, file: String? = null, error: String? = null): Definition {
-            val signature = definition.signature()
+            // Each node's input → output, as inference passes it; keyed by identity, since equal
+            // nodes (two `showResult(branch)` arms) are still different boxes.
+            val types = IdentityHashMap<ActionLayout, Pair<String, String>>()
+            val signature = definition.signature { layout, input, output -> types[layout] = input to output }
             val ports = signature.ports.map { (name, io) ->
                 val default = definition.portDefaults[name]
                 Port(name, io.first, io.second, tFunction = default == Show, default = default?.let { "Show" })
             }
             val tFunctions = ports.filter { it.tFunction }.mapTo(mutableSetOf()) { it.name }
-            val builder = Builder(tFunctions)
+            val builder = Builder(tFunctions, types)
             val root = definition.body?.let {
                 builder.visit(it, id = "0", parent = null, slot = "body", scope = Scope(mapOf(ActionDefinition.INPUT_PARAM_NAME to DEFINITION_INPUT)))
             }
@@ -115,7 +119,7 @@ data class FlowGraph(
                 drifted = definition.isDrifted,
                 error = error,
                 typeParameters = signature.typeParameters,
-                inputType = ActionDefinition.INPUT_TYPE,
+                inputType = signature.inputType,
                 outputType = signature.outputType,
                 ports = ports,
                 root = root,
@@ -138,7 +142,10 @@ data class FlowGraph(
         fun with(name: String, id: String) = Scope(names + (name to id))
     }
 
-    private class Builder(val tFunctions: Set<String>) {
+    private class Builder(
+        val tFunctions: Set<String>,
+        val types: Map<ActionLayout, Pair<String, String>>,
+    ) {
         val nodes = mutableListOf<Node>()
         val edges = mutableListOf<Edge>()
 
@@ -227,6 +234,10 @@ data class FlowGraph(
                 }
 
                 else -> layout::class.simpleName.orEmpty() to (layout::class.simpleName.orEmpty())
+            }
+            types[layout]?.let { (input, output) ->
+                attrs["inputType"] = input
+                attrs["outputType"] = output
             }
             nodes[index] = Node(id, kind, label, parent, slot, children, attrs)
             return id

@@ -7,28 +7,28 @@
       "file": "src/main/kotlin/specimen/GuessGame.kt",
       "drifted": false,
       "error": null,
-      "typeParameters": ["Input", "T1", "T2", "T3"],
-      "inputType": "Input",
-      "outputType": "T3",
+      "typeParameters": [],
+      "inputType": "kotlin.Int",
+      "outputType": "kotlin.Unit",
       "ports": [
         {
           "name": "askGuess",
-          "inputType": "Input",
-          "outputType": "T1",
+          "inputType": "kotlin.Int",
+          "outputType": "kotlin.Int",
           "tFunction": true,
           "default": "Show"
         },
         {
           "name": "compare",
-          "inputType": "kotlin.Pair\u003cInput, T1>",
-          "outputType": "T2",
+          "inputType": "kotlin.Pair\u003ckotlin.Int, kotlin.Int>",
+          "outputType": "specimen.Comparison",
           "tFunction": false,
           "default": null
         },
         {
           "name": "showResult",
-          "inputType": "T2",
-          "outputType": "T3",
+          "inputType": "specimen.Comparison",
+          "outputType": "kotlin.Unit",
           "tFunction": true,
           "default": "Show"
         }
@@ -46,7 +46,9 @@
             "fqName": "com.genovich.components.updateLoopUntil",
             "again": "com.genovich.components.OneOf.First",
             "exit": "com.genovich.components.OneOf.Second",
-            "binds": "state"
+            "binds": "state",
+            "inputType": "kotlin.Int",
+            "outputType": "kotlin.Unit"
           }
         },
         {
@@ -56,7 +58,10 @@
           "parent": "0",
           "slot": "step",
           "children": ["0.0.0", "0.0.1", "0.0.2", "0.0.3"],
-          "attrs": {}
+          "attrs": {
+            "inputType": "kotlin.Int",
+            "outputType": "com.genovich.components.OneOf.First\u003ckotlin.Int>"
+          }
         },
         {
           "id": "0.0.0",
@@ -67,7 +72,9 @@
           "children": [],
           "attrs": {
             "port": "askGuess",
-            "tFunction": "true"
+            "tFunction": "true",
+            "inputType": "kotlin.Int",
+            "outputType": "kotlin.Int"
           }
         },
         {
@@ -77,7 +84,10 @@
           "parent": "0.0",
           "slot": "step 2",
           "children": ["0.0.1.0", "0.0.1.1"],
-          "attrs": {}
+          "attrs": {
+            "inputType": "kotlin.Int",
+            "outputType": "kotlin.Pair\u003ckotlin.Int, kotlin.Int>"
+          }
         },
         {
           "id": "0.0.1.0",
@@ -88,7 +98,9 @@
           "children": [],
           "attrs": {
             "name": "state",
-            "source": "0"
+            "source": "0",
+            "inputType": "kotlin.Int",
+            "outputType": "kotlin.Int"
           }
         },
         {
@@ -100,7 +112,9 @@
           "children": [],
           "attrs": {
             "name": "step1",
-            "source": "0.0.0"
+            "source": "0.0.0",
+            "inputType": "kotlin.Int",
+            "outputType": "kotlin.Int"
           }
         },
         {
@@ -112,7 +126,9 @@
           "children": [],
           "attrs": {
             "port": "compare",
-            "tFunction": "false"
+            "tFunction": "false",
+            "inputType": "kotlin.Pair\u003ckotlin.Int, kotlin.Int>",
+            "outputType": "specimen.Comparison"
           }
         },
         {
@@ -126,7 +142,9 @@
             "case0": "specimen.TooLow",
             "case1": "specimen.TooHigh",
             "case2": "specimen.Correct",
-            "binds": "branch"
+            "binds": "branch",
+            "inputType": "specimen.Comparison",
+            "outputType": "com.genovich.components.OneOf.First\u003ckotlin.Int>"
           }
         },
         {
@@ -136,7 +154,10 @@
           "parent": "0.0.3",
           "slot": "case specimen.TooLow",
           "children": ["0.0.3.0.0", "0.0.3.0.1", "0.0.3.0.2"],
-          "attrs": {}
+          "attrs": {
+            "inputType": "specimen.Comparison",
+            "outputType": "com.genovich.components.OneOf.First\u003ckotlin.Int>"
+          }
         },
         {
           "id": "0.0.3.0.0",
@@ -147,7 +168,9 @@
           "children": [],
           "attrs": {
             "port": "showResult",
-            "tFunction": "true"
+            "tFunction": "true",
+            "inputType": "specimen.Comparison",
+            "outputType": "kotlin.Unit"
           }
         },
         {
@@ -159,7 +182,9 @@
           "children": [],
           "attrs": {
             "name": "state",
-            "source": "0"
+            "source": "0",
+            "inputType": "kotlin.Unit",
+            "outputType": "kotlin.Int"
           }
         },
         {
@@ -171,6 +196,8 @@
           "children": [],
           "attrs": {
             "fqName": "com.genovich.components.OneOf.First",
+            "inputType": "kotlin.Int",
+            "outputType": "com.genovich.components.OneOf.First\u003ckotlin.Int>",
             "role": "again",
             "loop": "0"
           }
@@ -182,7 +209,10 @@
           "parent": "0.0.3",
           "slot": "case specimen.TooHigh",
           "children": ["0.0.3.1.0", "0.0.3.1.1", "0.0.3.1.2"],
-          "attrs": {}
+          "attrs": {
+            "inputType": "specimen.Comparison",
+            "outputType": "com.genovich.components.OneOf.First\u003ckotlin.Int>"
+          }
         },
         {
           "id": "0.0.3.1.0",
@@ -193,7 +223,9 @@
           "children": [],
           "attrs": {
             "port": "showResult",
-            "tFunction": "true"
+            "tFunction": "true",
+            "inputType": "specimen.Comparison",
+            "outputType": "kotlin.Unit"
           }
         },
         {
@@ -205,7 +237,9 @@
           "children": [],
           "attrs": {
             "name": "state",
-            "source": "0"
+            "source": "0",
+            "inputType": "kotlin.Unit",
+            "outputType": "kotlin.Int"
           }
         },
         {
@@ -217,6 +251,8 @@
           "children": [],
           "attrs": {
             "fqName": "com.genovich.components.OneOf.First",
+            "inputType": "kotlin.Int",
+            "outputType": "com.genovich.components.OneOf.First\u003ckotlin.Int>",
             "role": "again",
             "loop": "0"
           }
@@ -228,7 +264,10 @@
           "parent": "0.0.3",
           "slot": "case specimen.Correct",
           "children": ["0.0.3.2.0", "0.0.3.2.1"],
-          "attrs": {}
+          "attrs": {
+            "inputType": "specimen.Comparison",
+            "outputType": "com.genovich.components.OneOf.Second\u003ckotlin.Unit>"
+          }
         },
         {
           "id": "0.0.3.2.0",
@@ -239,7 +278,9 @@
           "children": [],
           "attrs": {
             "port": "showResult",
-            "tFunction": "true"
+            "tFunction": "true",
+            "inputType": "specimen.Comparison",
+            "outputType": "kotlin.Unit"
           }
         },
         {
@@ -251,6 +292,8 @@
           "children": [],
           "attrs": {
             "fqName": "com.genovich.components.OneOf.Second",
+            "inputType": "kotlin.Unit",
+            "outputType": "com.genovich.components.OneOf.Second\u003ckotlin.Unit>",
             "role": "exit",
             "loop": "0"
           }
@@ -331,9 +374,9 @@
         }
       ],
       "code": {
-        "function": "            @com.genovich.components.Node\n            @com.genovich.components.Diagram(version = 1, checksum = \"sha256:4dadaa7564c26b39974124d391225f1f323f9b391e3678d069217af15188f8ef\")\n            class `GuessGame`\u003cInput, T1, T2, T3>(\nval `askGuess`: com.genovich.components.Action\u003cInput, T1>,\nval `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003cInput, T1>, T2>,\nval `showResult`: com.genovich.components.Action\u003cT2, T3>) : com.genovich.components.Action\u003cInput, T3>() {\n                override suspend operator fun invoke(input: Input): T3 =\n                    com.genovich.components.updateLoopUntil(input) { state ->\n    run {\n        val step1 = `askGuess`(state)\n        val step2 = state.to(step1)\n        val step3 = `compare`(step2)\n        val step4 = when (val branch = step3) {\n        is specimen.TooLow -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.TooHigh -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.Correct -> run {\n        val step1 = `showResult`(branch)\n        val step2 = com.genovich.components.OneOf.Second(step1)\n        step2\n    }\n        else -> TODO(\"implement body\")\n    }\n        step4\n    }\n}\n            }",
-        "assembly": "fun \u003cInput, T1, T2, T3> `GuessGameAssembly`(\n    `uiStateFlow`: `GuessGameUiStateFlow`\u003cInput, T1, T2, T3> = `GuessGameUiStateFlow`(),\n    `askGuess`: com.genovich.components.Action\u003cInput, T1> = com.genovich.components.Show(`uiStateFlow`.`askGuessFlow`),\n    `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003cInput, T1>, T2>,\n    `showResult`: com.genovich.components.Action\u003cT2, T3> = com.genovich.components.Show(`uiStateFlow`.`showResultFlow`),\n): `GuessGame`\u003cInput, T1, T2, T3> =\n    `GuessGame`(\n        `askGuess` = `askGuess`,\n        `compare` = `compare`,\n        `showResult` = `showResult`,\n    )",
-        "uiStateFlow": "class `GuessGameUiStateFlow`\u003cInput, T1, T2, T3> {\n    val `askGuessFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003cInput, T1>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    val `showResultFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003cT2, T3>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    sealed interface Screen\u003cInput, T1, T2, T3> {\n        data class `AskGuess`\u003cInput, T1, T2, T3>(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003cInput, T1>>) : Screen\u003cInput, T1, T2, T3>\n        data class `ShowResult`\u003cInput, T1, T2, T3>(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003cT2, T3>>) : Screen\u003cInput, T1, T2, T3>\n    }\n\n    val screen: kotlinx.coroutines.flow.StateFlow\u003cScreen\u003cInput, T1, T2, T3>?> =\n        com.genovich.components.combine(\n            com.genovich.components.emitSelfWhenHaveValue(`askGuessFlow`) { Screen.`AskGuess`(it) },\n            com.genovich.components.emitSelfWhenHaveValue(`showResultFlow`) { Screen.`ShowResult`(it) }\n        ) { cases -> cases.firstOrNull { it != null } }\n}"
+        "function": "            @com.genovich.components.Node\n            @com.genovich.components.Diagram(version = 1, checksum = \"sha256:4dadaa7564c26b39974124d391225f1f323f9b391e3678d069217af15188f8ef\")\n            class `GuessGame`(\nval `askGuess`: com.genovich.components.Action\u003ckotlin.Int, kotlin.Int>,\nval `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003ckotlin.Int, kotlin.Int>, specimen.Comparison>,\nval `showResult`: com.genovich.components.Action\u003cspecimen.Comparison, kotlin.Unit>) : com.genovich.components.Action\u003ckotlin.Int, kotlin.Unit>() {\n                override suspend operator fun invoke(input: kotlin.Int): kotlin.Unit =\n                    com.genovich.components.updateLoopUntil(input) { state ->\n    run {\n        val step1 = `askGuess`(state)\n        val step2 = state.to(step1)\n        val step3 = `compare`(step2)\n        val step4 = when (val branch = step3) {\n        is specimen.TooLow -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.TooHigh -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.Correct -> run {\n        val step1 = `showResult`(branch)\n        val step2 = com.genovich.components.OneOf.Second(step1)\n        step2\n    }\n        else -> TODO(\"implement body\")\n    }\n        step4\n    }\n}\n            }",
+        "assembly": "fun `GuessGameAssembly`(\n    `uiStateFlow`: `GuessGameUiStateFlow` = `GuessGameUiStateFlow`(),\n    `askGuess`: com.genovich.components.Action\u003ckotlin.Int, kotlin.Int> = com.genovich.components.Show(`uiStateFlow`.`askGuessFlow`),\n    `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003ckotlin.Int, kotlin.Int>, specimen.Comparison>,\n    `showResult`: com.genovich.components.Action\u003cspecimen.Comparison, kotlin.Unit> = com.genovich.components.Show(`uiStateFlow`.`showResultFlow`),\n): `GuessGame` =\n    `GuessGame`(\n        `askGuess` = `askGuess`,\n        `compare` = `compare`,\n        `showResult` = `showResult`,\n    )",
+        "uiStateFlow": "class `GuessGameUiStateFlow` {\n    val `askGuessFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003ckotlin.Int, kotlin.Int>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    val `showResultFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003cspecimen.Comparison, kotlin.Unit>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    sealed interface Screen {\n        data class `AskGuess`(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003ckotlin.Int, kotlin.Int>>) : Screen\n        data class `ShowResult`(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003cspecimen.Comparison, kotlin.Unit>>) : Screen\n    }\n\n    val screen: kotlinx.coroutines.flow.StateFlow\u003cScreen?> =\n        com.genovich.components.combine(\n            com.genovich.components.emitSelfWhenHaveValue(`askGuessFlow`) { Screen.`AskGuess`(it) },\n            com.genovich.components.emitSelfWhenHaveValue(`showResultFlow`) { Screen.`ShowResult`(it) }\n        ) { cases -> cases.firstOrNull { it != null } }\n}"
       }
     }
   ],

@@ -31,14 +31,15 @@ data class Tuple(
     override fun generate(input: String): String =
         "${first?.generate(input) ?: TodoStub.generate()}.to(${second?.generate(input) ?: TodoStub.generate()})"
 
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String {
-        val firstType = first?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING
-        val secondType = second?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING
+        val firstType = first?.inferType(input, fresh, ports, scope, observe) ?: TYPE_NOTHING
+        val secondType = second?.inferType(input, fresh, ports, scope, observe) ?: TYPE_NOTHING
         return "kotlin.Pair<$firstType, $secondType>"
     }
 

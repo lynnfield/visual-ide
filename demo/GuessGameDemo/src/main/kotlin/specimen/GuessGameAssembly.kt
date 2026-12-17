@@ -1,11 +1,11 @@
 package specimen
 
-fun <Input, T1, T2, T3> `GuessGameAssembly`(
-    `uiStateFlow`: `GuessGameUiStateFlow`<Input, T1, T2, T3> = `GuessGameUiStateFlow`(),
-    `askGuess`: com.genovich.components.Action<Input, T1> = com.genovich.components.Show(`uiStateFlow`.`askGuessFlow`),
-    `compare`: com.genovich.components.Action<kotlin.Pair<Input, T1>, T2>,
-    `showResult`: com.genovich.components.Action<T2, T3> = com.genovich.components.Show(`uiStateFlow`.`showResultFlow`),
-): `GuessGame`<Input, T1, T2, T3> =
+fun `GuessGameAssembly`(
+    `uiStateFlow`: `GuessGameUiStateFlow` = `GuessGameUiStateFlow`(),
+    `askGuess`: com.genovich.components.Action<kotlin.Int, kotlin.Int> = com.genovich.components.Show(`uiStateFlow`.`askGuessFlow`),
+    `compare`: com.genovich.components.Action<kotlin.Pair<kotlin.Int, kotlin.Int>, specimen.Comparison>,
+    `showResult`: com.genovich.components.Action<specimen.Comparison, kotlin.Unit> = com.genovich.components.Show(`uiStateFlow`.`showResultFlow`),
+): `GuessGame` =
     `GuessGame`(
         `askGuess` = `askGuess`,
         `compare` = `compare`,

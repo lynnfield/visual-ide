@@ -19,7 +19,10 @@ and to this page, not a second renderer.
 - Loop endings: `↻` again (blue) and `⏏` exit (green) on the `Construct`s that end a loop step.
 - Values: a `Ref` (dashed purple pill) links to what it reads on hover or selection, or all links at
   once with "Value links".
-- Inspector: click a node for its kind, id, slot, port types, attributes and links (parent, what a
+- **Types**: every port call shows what goes in and comes out under its name (`Pair<Int, Int> →
+  Comparison`), packages dropped; the inspector, the ports panel and a hover tooltip give them in
+  full. They are the class's own declared types where it has them (`docs/port-types.md`).
+- Inspector: click a node for its kind, id, slot, its input → output type, attributes and links (parent, what a
   `Ref` reads, who reads a step). With nothing selected: file, signature, drift and parse errors,
   ports, the generated Kotlin (function, assembly, UI state flow), and the classpath's palette.
 - Pan (drag, two-finger scroll), zoom (wheel, pinch, `+`/`-`), fit (`f`), fold a box (double-click),
@@ -79,8 +82,8 @@ The page's layout code is the part that would be swapped, not the model.
 ## Known limits
 
 - Layout is a fixed nested-box layout; very wide `when`s get wide. No minimap yet.
-- Node-level types (each step's inferred input/output) aren't in the JSON yet; only ports carry
-  types. That's part of M4 ("real port types").
+- Only port calls draw their types on the box; every node has them in the inspector. Edges aren't
+  labelled with the value that flows along them.
 - The generated code shown is what the engine would generate, which is what the file holds when it
   hasn't drifted.
 - No automated browser test in CI yet; it was checked with Playwright by hand (rendering, selection,

@@ -6,6 +6,7 @@ package com.genovich.visualide.standalone
 
 import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.ClassInfo
+import com.genovich.visualide.analysis.DeclaredTypes
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.ExprStmt
 import com.genovich.visualide.analysis.FunctionInfo
@@ -24,6 +25,7 @@ import org.jetbrains.kotlin.analysis.api.KaSession
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.annotations.KaAnnotationValue
 import org.jetbrains.kotlin.analysis.api.base.KaConstantValue
+import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSource
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitInvokeCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
@@ -61,6 +63,7 @@ import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.KtThisExpression
 import org.jetbrains.kotlin.psi.KtWhenConditionIsPattern
 import org.jetbrains.kotlin.psi.KtWhenExpression
+import org.jetbrains.kotlin.types.Variance
 
 /**
  * The engine's second host adapter: `Kotlin PSI + standalone Analysis API → engine IR`, the
@@ -71,6 +74,7 @@ import org.jetbrains.kotlin.psi.KtWhenExpression
 @OptIn(KaExperimentalApi::class)
 object StandaloneKotlinAnalysis {
     private val DIAGRAM = ClassId.fromString("com/genovich/components/Diagram")
+    private val ACTION = ClassId.fromString("com/genovich/components/Action")
 
     fun parseClass(ktClass: KtClassOrObject): ClassInfo = analyze(ktClass) {
         val symbol = ktClass.symbol as? KaNamedClassSymbol
@@ -86,8 +90,49 @@ object StandaloneKotlinAnalysis {
             diagramChecksum = symbol?.annotations?.get(DIAGRAM)?.firstOrNull()
                 ?.arguments?.firstOrNull { it.name.asString() == "checksum" }
                 ?.let { ((it.expression as? KaAnnotationValue.ConstantValue)?.value as? KaConstantValue.StringValue)?.value },
+            declaredTypes = symbol?.let { declaredTypesOf(it) },
         )
     }
+
+    /**
+     * The class's own types (M4): its type parameters, the `Action<In, Out>` it extends, and every
+     * primary-constructor parameter of type `Action<In, Out>` (a port). Null when it doesn't extend
+     * `Action` with both type arguments.
+     */
+    private fun KaSession.declaredTypesOf(symbol: KaNamedClassSymbol): DeclaredTypes? {
+        val (inputType, outputType) = symbol.superTypes
+            .filterIsInstance<KaClassType>()
+            .firstOrNull { it.classId == ACTION }
+            ?.let { actionTypesOf(it) }
+            ?: return null
+        val ports = symbol.declaredMemberScope.constructors
+            .firstOrNull { it.isPrimary }
+            ?.valueParameters.orEmpty()
+            .mapNotNull { parameter ->
+                (parameter.returnType as? KaClassType)
+                    ?.takeIf { it.classId == ACTION }
+                    ?.let { actionTypesOf(it) }
+                    ?.let { parameter.name.asString() to it }
+            }
+            .toMap(LinkedHashMap())
+        return DeclaredTypes(
+            typeParameters = symbol.typeParameters.map { it.name.asString() },
+            inputType = inputType,
+            outputType = outputType,
+            ports = ports,
+        )
+    }
+
+    private fun KaSession.actionTypesOf(action: KaClassType): Pair<String, String>? {
+        val (input, output) = action.typeArguments.takeIf { it.size == 2 }
+            ?.map { it.type ?: return null }
+            ?: return null
+        return sourceTextOf(input) to sourceTextOf(output)
+    }
+
+    /** Kotlin source for [type], classes fully qualified (`kotlin.Pair<kotlin.Int, T1>`). */
+    private fun KaSession.sourceTextOf(type: KaType): String =
+        type.render(KaTypeRendererForSource.WITH_QUALIFIED_NAMES, position = Variance.INVARIANT)
 
     fun parseFunction(function: KtNamedFunction): FunctionInfo = FunctionInfo(
         name = function.name,

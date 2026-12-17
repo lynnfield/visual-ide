@@ -12,4 +12,6 @@ data class ClassInfo(
     val invokeBody: Expr?,
     /** The `@Diagram(checksum = …)` value on the class, if the annotation is present. */
     val diagramChecksum: String?,
+    /** The class's own type parameters, supertype and port types; null when the adapter can't tell. */
+    val declaredTypes: DeclaredTypes? = null,
 )

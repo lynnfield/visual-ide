@@ -2,6 +2,7 @@ package com.genovich.visualide.actions
 
 import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.ClassInfo
+import com.genovich.visualide.analysis.DeclaredTypes
 import com.genovich.visualide.analysis.FunctionInfo
 import com.genovich.visualide.types.TYPE_NOTHING
 import java.security.MessageDigest
@@ -30,27 +31,40 @@ data class ActionDefinition(
      * drift from) and always `false` when the source carries no `@Diagram` (a leaf/custom node).
      */
     val isDrifted: Boolean = false,
+    /**
+     * The types the class declares in its source (set by [parse]), or null for a definition built
+     * in memory. [signature] starts from them, so a class written with real types (`Action<Unit,
+     * Int>`) keeps them in everything generated from it and in the graph, instead of `T1`…`Tn`.
+     */
+    val declaredTypes: DeclaredTypes? = null,
 ) {
     /**
      * Structural type inference (rung 1 / H2), run once and shared by [generate], [generateAssembly],
      * and [generateUiStateFlow]: threads type variables through the body so each port gets its own
      * `Action<in, out>` types instead of a shared placeholder `<Input, Output>`.
      */
-    fun signature(): Signature {
-        val ports = mutableMapOf<String, Pair<String, String>>()
-        val typeParameters = mutableListOf(INPUT_TYPE)
-        val fresh = { "T${typeParameters.size}".also(typeParameters::add) }
+    fun signature(observe: ActionLayout.TypeObserver = ActionLayout.TypeObserver.NONE): Signature {
+        // Declared types win: ports are seeded with them (a port's first occurrence wins, see
+        // Action.inferType), so inference only mints a variable for what the source leaves open.
+        val declared = declaredTypes
+        val inputType = declared?.inputType ?: INPUT_TYPE
+        val ports = LinkedHashMap(declared?.ports.orEmpty())
+        val typeParameters = (declared?.typeParameters ?: listOf(INPUT_TYPE)).toMutableList()
+        var next = 1
+        val fresh = {
+            generateSequence { "T${next++}" }.first { it !in typeParameters }.also(typeParameters::add)
+        }
         // Seeded with the composite's own input so a top-level Ref(INPUT_PARAM_NAME) resolves to
         // a real type (design.md §2.5) — see ActionLayout.inferType's `scope` parameter.
-        val scope = mutableMapOf(INPUT_PARAM_NAME to INPUT_TYPE)
-        val outputType = body?.inferType(INPUT_TYPE, fresh, ports, scope) ?: TYPE_NOTHING
-        return Signature(typeParameters, ports, outputType)
+        val scope = mutableMapOf(INPUT_PARAM_NAME to inputType)
+        val inferredOutput = body?.inferType(inputType, fresh, ports, scope, observe) ?: TYPE_NOTHING
+        return Signature(typeParameters, ports, declared?.outputType ?: inferredOutput, inputType)
     }
 
     @OptIn(ExperimentalUuidApi::class)
     fun generate(): String {
         val signature = signature()
-        val typeParameters = signature.typeParameters.joinToString(separator = ", ")
+        val typeParameters = signature.typeParameters.angled()
 
         val portDeclarations =
             if (signature.ports.isEmpty()) {
@@ -69,8 +83,8 @@ data class ActionDefinition(
         return """
             @$COM_GENOVICH_COMPONENTS_NODE
             @$COM_GENOVICH_COMPONENTS_DIAGRAM(version = 1, checksum = "${checksumOf(bodyCode)}")
-            class `${name}`<$typeParameters>($portDeclarations) : $COM_GENOVICH_COMPONENTS_ACTION<$INPUT_TYPE, ${signature.outputType}>() {
-                override suspend operator fun $INVOKE_METHOD_NAME($inputParamName: $INPUT_TYPE): ${signature.outputType} =
+            class `${name}`$typeParameters($portDeclarations) : $COM_GENOVICH_COMPONENTS_ACTION<${signature.inputType}, ${signature.outputType}>() {
+                override suspend operator fun $INVOKE_METHOD_NAME($inputParamName: ${signature.inputType}): ${signature.outputType} =
                     $bodyCode
             }
         """.trimIndent()
@@ -91,7 +105,7 @@ data class ActionDefinition(
      */
     fun generateAssembly(): String {
         val signature = signature()
-        val typeParameters = signature.typeParameters.joinToString(separator = ", ")
+        val typeParameters = signature.typeParameters.angled()
         val tFunctionPortNames = signature.ports.keys.filter { portDefaults[it] == Show }
         val uiStateFlowName = "${name}$UI_STATE_FLOW_SUFFIX"
 
@@ -99,7 +113,7 @@ data class ActionDefinition(
             if (tFunctionPortNames.isNotEmpty()) {
                 val uiStateFlowTypeParameters =
                     uiStateFlowTypeParameters(signature, tFunctionPortNames)
-                add("`$UI_STATE_FLOW_PARAM_NAME`: `$uiStateFlowName`<$uiStateFlowTypeParameters> = `$uiStateFlowName`()")
+                add("`$UI_STATE_FLOW_PARAM_NAME`: `$uiStateFlowName`${uiStateFlowTypeParameters.angled()} = `$uiStateFlowName`()")
             }
             signature.ports.forEach { (portName, io) ->
                 val default = if (portDefaults[portName] == Show) {
@@ -116,9 +130,9 @@ data class ActionDefinition(
         // several lines, which would leave the file unindented (the IDE plugin reformatted it, the
         // headless engine writes it as it is).
         return buildString {
-            append("fun <$typeParameters> `${name}$ASSEMBLY_SUFFIX`(")
+            append("fun ${if (typeParameters.isEmpty()) "" else "$typeParameters "}`${name}$ASSEMBLY_SUFFIX`(")
             appendArgumentLines(parameterLines, indent = "    ")
-            append("): `${name}`<$typeParameters> =\n")
+            append("): `${name}`$typeParameters =\n")
             append("    `${name}`(")
             appendArgumentLines(constructorArguments, indent = "        ")
             append(if (constructorArguments.isEmpty()) ")" else "    )")
@@ -145,12 +159,12 @@ data class ActionDefinition(
         val tFunctionPortNames = signature.ports.keys.filter { portDefaults[it] == Show }
         if (tFunctionPortNames.isEmpty()) return null
 
-        val typeParameters = uiStateFlowTypeParameters(signature, tFunctionPortNames)
+        val typeParameters = uiStateFlowTypeParameters(signature, tFunctionPortNames).angled()
 
         // Line by line, for the same reason as generateAssembly: a trimIndent()ed template with
         // multi-line interpolations comes out unindented.
         return buildString {
-            append("class `${name}$UI_STATE_FLOW_SUFFIX`<$typeParameters> {\n")
+            append("class `${name}$UI_STATE_FLOW_SUFFIX`$typeParameters {\n")
             tFunctionPortNames.forEach { portName ->
                 val (inputType, outputType) = signature.ports.getValue(portName)
                 append("    val `$portName$FLOW_SUFFIX`: $MUTABLE_STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>?> =\n")
@@ -160,14 +174,14 @@ data class ActionDefinition(
             // Screen is nested for readability, but Kotlin's nested (non-inner; sealed interfaces
             // can't be `inner`) types don't inherit the enclosing class's type parameters — it must
             // redeclare its own, matching the outer class's list so callers pass the same types.
-            append("    sealed interface Screen<$typeParameters> {\n")
+            append("    sealed interface Screen$typeParameters {\n")
             tFunctionPortNames.forEach { portName ->
                 val (inputType, outputType) = signature.ports.getValue(portName)
-                append("        data class `${screenCaseName(portName)}`<$typeParameters>(val state: $STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>>) : Screen<$typeParameters>\n")
+                append("        data class `${screenCaseName(portName)}`$typeParameters(val state: $STATE_FLOW_FQN<$COM_GENOVICH_COMPONENTS_UI_STATE<$inputType, $outputType>>) : Screen$typeParameters\n")
             }
             append("    }\n")
             append('\n')
-            append("    val screen: $STATE_FLOW_FQN<Screen<$typeParameters>?> =\n")
+            append("    val screen: $STATE_FLOW_FQN<Screen$typeParameters?> =\n")
             append("        $COM_GENOVICH_COMPONENTS_COMBINE(\n")
             append(
                 tFunctionPortNames.joinToString(separator = ",\n", postfix = "\n") { portName ->
@@ -183,20 +197,32 @@ data class ActionDefinition(
     private fun uiStateFlowTypeParameters(
         signature: Signature,
         tFunctionPortNames: Collection<String>,
-    ): String {
-        val used =
-            tFunctionPortNames.flatMapTo(mutableSetOf()) { signature.ports.getValue(it).toList() }
-        return signature.typeParameters.filter { it in used }.joinToString(separator = ", ")
+    ): List<String> {
+        // A type parameter is used when it appears as a name of its own in a port's types, also
+        // nested (`kotlin.Pair<Input, T1>`): an identifier not preceded by `.` (so `kotlin.Int`
+        // doesn't make `Int` a use).
+        val used = tFunctionPortNames
+            .flatMap { signature.ports.getValue(it).toList() }
+            .flatMapTo(mutableSetOf()) { type -> TYPE_NAME.findAll(type).map { it.value } }
+        return signature.typeParameters.filter { it in used }
     }
+
+    /** `<A, B>`, or nothing for a class or function without type parameters. */
+    private fun List<String>.angled(): String =
+        if (isEmpty()) "" else joinToString(separator = ", ", prefix = "<", postfix = ">")
 
     private fun screenCaseName(portName: String): String =
         portName.replaceFirstChar(Char::uppercaseChar)
 
-    /** [typeParameters] in declaration order (`Input, T1..Tn`); [ports] preserve first-use order. */
+    /**
+     * [typeParameters] in declaration order (`Input, T1..Tn`, or the class's own); [ports] in the
+     * class's constructor order when it declares them, first-use order otherwise.
+     */
     data class Signature(
         val typeParameters: List<String>,
         val ports: Map<String, Pair<String, String>>,
         val outputType: String,
+        val inputType: String = INPUT_TYPE,
     )
 
     /**
@@ -226,6 +252,7 @@ data class ActionDefinition(
         const val UI_STATE_FLOW_SUFFIX = "UiStateFlow"
         const val UI_STATE_FLOW_PARAM_NAME = "uiStateFlow"
         const val FLOW_SUFFIX = "Flow"
+        private val TYPE_NAME = Regex("""(?<![\w.])[A-Za-z_]\w*""")
 
         /**
          * Consumes [ClassInfo] — the engine IR (design.md §4.5, D12) — never UAST/PSI directly;
@@ -243,6 +270,7 @@ data class ActionDefinition(
                         body = it.invokeBody
                             ?.let { expr -> ActionLayout.parse(expr) }
                             ?.getOrNull(),
+                        declaredTypes = it.declaredTypes,
                     )
                     val storedChecksum = it.diagramChecksum
                     if (storedChecksum == null) {

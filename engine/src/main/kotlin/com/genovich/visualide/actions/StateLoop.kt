@@ -43,17 +43,18 @@ data class StateLoop(
      * [Construct] inside the body wraps (the engine has no unification, so the first exit found
      * wins — see [Construct.inferType]). An inner loop of the same kind doesn't leak its exits out.
      */
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String {
         val exitKey = Construct.scopeKeyOf(kind.exit)
         val outerExit = scope.remove(exitKey)
         val outerState = scope.put(STATE_NAME, input)
 
-        body?.inferType(input, fresh, ports, scope)
+        body?.inferType(input, fresh, ports, scope, observe)
         val result = scope.remove(exitKey) ?: TYPE_NOTHING
 
         outerExit?.let { scope[exitKey] = it }

@@ -32,12 +32,12 @@ assembly and the UI-state flow (see "Workflow").
 ## The shape of `invoke`
 
 ```kotlin
-class GuessGame<Input, T1, T2, T3>(
-    val askGuess: Action<Input, T1>,
-    val compare: Action<Pair<Input, T1>, T2>,
-    val showResult: Action<T2, T3>,
-) : Action<Input, T3>() {
-    override suspend operator fun invoke(input: Input): T3 =
+class GuessGame(
+    val askGuess: Action<Int, Int>,
+    val compare: Action<Pair<Int, Int>, Comparison>,
+    val showResult: Action<Comparison, Unit>,
+) : Action<Int, Unit>() {
+    override suspend operator fun invoke(input: Int): Unit =
         updateLoopUntil(input) { state ->
             run {
                 val step1 = askGuess(state)
@@ -92,6 +92,11 @@ class GuessGame<Input, T1, T2, T3>(
      `OneOf.First(nextState)` to loop again or `OneOf.Second(result)` to exit.
    - `whileActive { ... }`: repeats its block until the coroutine is cancelled.
 
+Write the ports and the class with their real types, as above: the engine reads them from the
+class and keeps them in everything it generates and in the flow the user reviews (each box shows
+what goes in and comes out). Type parameters still work (`class GuessGame<Input, T1>(...)`, also
+partly), but a flow of `T1`, `T2` says nothing to a reviewer.
+
 Not in the shape: `if`, operators (`==`, `+`, `!`), property access (`x.name`), method calls on
 values, literals, lambdas other than the ones above, `try`. Each of those is logic, so it goes into
 a port: a small `Action` of its own (a pure function is an `Action` too), passed in through the
@@ -118,7 +123,7 @@ continues). So a test collects each T-function's flow and calls `action`. Wire t
 ```kotlin
 @Test
 fun scriptedPlayerWins() = runBlocking {
-    val ui = GuessGameUiStateFlow<Int, Int, Comparison, Unit>()
+    val ui = GuessGameUiStateFlow()
     val game = GuessGameAssembly(
         uiStateFlow = ui,
         compare = Action { (secret, guess) ->
@@ -147,8 +152,8 @@ fun scriptedPlayerWins() = runBlocking {
 
 Imports: `com.genovich.components.Action`, `kotlinx.coroutines.flow.filterNotNull`,
 `kotlinx.coroutines.launch`, `kotlinx.coroutines.runBlocking`, `kotlinx.coroutines.withTimeout`.
-The type arguments of `<Name>UiStateFlow` are the T-function ports' `Input`/`Tn` in order, as
-`generate` printed them. Cancel the player at the end (its collectors never finish on their own),
+When the class has type parameters, `<Name>UiStateFlow` takes the ones its T-function ports use, in
+order, as `generate` printed them. Cancel the player at the end (its collectors never finish on their own),
 and keep the `withTimeout`, so a flow stuck waiting on an unanswered port fails instead of hanging.
 To check the order of screens rather than each port alone, collect `ui.screen` instead: its
 `Screen.<Port>` case holds the `UiState` as `state.value`.
@@ -166,10 +171,8 @@ To check the order of screens rather than each port alone, collect `ui.screen` i
 
 ## Limits of this version
 
-- Port types come from structural inference: `generate` writes `Input`, `T1`...`Tn` type
-  parameters, so its assembly fits a class declared with type parameters in that form, as above.
-  A class with concrete types (`Action<Unit, Int>`) parses and checks, but write its assembly by
-  hand, following the generated one.
+- A port whose type isn't written as `Action<In, Out>` (a type alias, a subclass) gets a type
+  variable from inference instead of its real type.
 - Only the grammar above is read. Code outside it is not wrong Kotlin, it just has no diagram.
 - Android projects resolve through the Gradle init script; multi-module apps are untested.
 - The engine runs on Java 21+. The launcher finds one by itself (`JAVA_HOME`, `java` on PATH,

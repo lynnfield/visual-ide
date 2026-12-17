@@ -17,13 +17,15 @@ output for `demo/GuessGameDemo`.
     "file": "src/main/kotlin/specimen/GuessGame.kt",   // relative to the project, or null
     "drifted": false,          // @Diagram checksum doesn't match: the body was hand-edited
     "error": null,             // why the body didn't parse (then root is null)
-    "typeParameters": ["Input", "T1", "T2", "T3"],
-    "inputType": "Input", "outputType": "T3",
-    "ports": [ { "name": "askGuess", "inputType": "Input", "outputType": "T1",
+    "typeParameters": [],      // the class's own; ["Input", "T1", …] when it leaves types open
+    "inputType": "kotlin.Int", "outputType": "kotlin.Unit",
+    "ports": [ { "name": "askGuess", "inputType": "kotlin.Int", "outputType": "kotlin.Int",
                  "tFunction": true, "default": "Show" } ],
     "root": "0",
     "nodes": [ { "id": "0.0.1", "kind": "Tuple", "label": "pair", "parent": "0.0",
-                 "slot": "step 2", "children": ["0.0.1.0", "0.0.1.1"], "attrs": {} } ],
+                 "slot": "step 2", "children": ["0.0.1.0", "0.0.1.1"],
+                 "attrs": { "inputType": "kotlin.Int",
+                            "outputType": "kotlin.Pair<kotlin.Int, kotlin.Int>" } } ],
     "edges": [ { "from": "0.0.0", "to": "0.0.1", "kind": "flow", "label": null },
                { "from": "0", "to": "0.0.1.0", "kind": "value", "label": "state" } ],
     "code": { "function": "…", "assembly": "…", "uiStateFlow": "…" }
@@ -43,6 +45,11 @@ output for `demo/GuessGameDemo`.
   the same ids, so a viewer keeps its selection and folds across reloads, and an edit can name its
   target (`docs/viewer.md`, "Editing"). An edit that inserts a step renumbers its later siblings;
   that is acceptable while ids are only used within one graph version.
+- **Types** are Kotlin source text, classes fully qualified and type parameters bare
+  (`kotlin.Pair<kotlin.Int, T1>`), so the same class gives the same JSON with or without imports.
+  The definition's, the ports' and every node's `inputType`/`outputType` attrs (all kinds but
+  `Todo`) come from the class's declared types where it has them and from structural inference
+  where it leaves them open (`docs/port-types.md`). A renderer shortens them for display.
 - **Kinds** are the engine's nodes: `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`,
   `StateLoop`, `Construct`, plus `Todo` for an empty branch arm. `attrs` are strings:
   - `Action`: `port`, `tFunction` (`"true"`/`"false"`).

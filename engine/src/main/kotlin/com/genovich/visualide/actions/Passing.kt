@@ -43,13 +43,14 @@ data class Passing(
      * later [Ref] naming an earlier step (not just the immediately-preceding one, already carried
      * by the fold's own accumulator) could never recover a real type. See [ActionLayout.inferType].
      */
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String = body.foldIndexed(input) { index, previousType, layout ->
-        layout.inferType(previousType, fresh, ports, scope)
+        layout.inferType(previousType, fresh, ports, scope, observe)
             .also { stepType -> scope["step${index + 1}"] = stepType }
     }
 

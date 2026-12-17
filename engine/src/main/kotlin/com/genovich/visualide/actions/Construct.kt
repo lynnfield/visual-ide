@@ -24,11 +24,12 @@ data class Construct(val kind: ConstructKind) : ActionLayout {
      * Also records the wrapped type under [scopeKeyOf] (first occurrence wins, like port types),
      * which is how an enclosing [StateLoop] learns its result type from its exit case.
      */
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String {
         scope.getOrPut(scopeKeyOf(kind)) { input }
         return if (kind.isGeneric) "${kind.fqName}<$input>" else kind.fqName

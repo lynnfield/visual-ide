@@ -28,11 +28,12 @@ data class Ref(
 
     override fun generate(input: String): String = name
 
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String = scope[name] ?: input
 
     companion object : ActionLayout.ExpressionParser<Ref> {
