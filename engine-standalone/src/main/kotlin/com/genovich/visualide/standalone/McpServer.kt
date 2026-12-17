@@ -4,6 +4,7 @@ import com.genovich.visualide.actions.Show
 import com.genovich.visualide.graph.FlowDiff
 import com.genovich.visualide.graph.FlowGraph
 import com.genovich.visualide.graph.GraphJson
+import com.genovich.visualide.run.RunTrace
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -329,6 +330,31 @@ class McpServer(
                 } finally {
                     scratch.toFile().deleteRecursively()
                 }
+            }
+        },
+        Tool(
+            name = "trace_run",
+            description = "Place a recorded run (a visual-ide.journal JSON file: every port call of one run, in order) on its Action class's flow: which node made each call, the values at each T-function, and whether the run finished, stopped while waiting at a T-function, or diverged from the flow as the code is now (the first call the code would make differently). Use it to explain what a recorded run did, or to see where a change breaks an old recording.",
+            properties = props(
+                pathProperty,
+                "journal" to stringProperty("The journal file (absolute, or relative to the session's project directory)."),
+            ),
+            required = listOf("journal"),
+        ) { arguments ->
+            val journalPath = defaultDirectory.resolve(arguments.string("journal")!!).toAbsolutePath().normalize()
+            val journal = try {
+                JournalJson.read(journalPath.toFile().readText())
+            } catch (missing: java.io.IOException) {
+                return@Tool toolResult("Can't read the journal $journalPath: ${missing.message}", isError = true)
+            } catch (invalid: JournalJson.Invalid) {
+                return@Tool toolResult("$journalPath: ${invalid.message}", isError = true)
+            }
+            withProject(arguments) { root, project ->
+                val simpleName = journal.definition.substringAfterLast('.')
+                val definition = flowGraphOf(root, project).definitions.firstOrNull { it.name == simpleName }
+                    ?: return@withProject toolResult("No Action class named $simpleName (the journal's ${journal.definition}) under $root.", isError = true)
+                val trace = RunTrace.of(definition, journal)
+                toolResult(trace.format(), isError = false)
             }
         },
     )

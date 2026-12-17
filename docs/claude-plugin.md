@@ -29,6 +29,7 @@ gives Claude the engine's view of the code. The flow view is the standalone view
 | `graph` | `visual-ide.graph` v1 JSON (`docs/graph-json.md`). |
 | `show_flow` | An MCP App (M4): its descriptor links `ui://visual-ide/flow` (`_meta.ui.resourceUri`, plus the older `_meta["ui/resourceUri"]`), and its result carries the graph as `structuredContent`, which the viewer draws in the conversation. It also writes `<project>/build/visual-ide/flow.html` (the viewer with the graph embedded) and returns its path, for hosts without MCP Apps. |
 | `flow_diff` | M4: the flow now against a git revision (`base`, default `HEAD`; `docs/flow-diff.md`). Text: definitions, ports and steps added, removed or changed. Also an MCP App: the new flow with the changes marked. |
+| `trace_run` | M5: a recorded run (`journal`, a `visual-ide.journal` file) placed on its class's flow: the node behind each recorded call, the T-function values, and whether it finished, stopped waiting at a T-function, or diverges from the code as it is now (`docs/record-replay.md`). |
 
 Every call opens a fresh analysis session, so the server always sees the files as they are: this
 closes M2's "session freshness" gap without modification tracking. The slow part, reading the

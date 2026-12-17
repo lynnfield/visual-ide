@@ -1,6 +1,16 @@
 package com.genovich.visualide
 
+import com.genovich.visualide.actions.Action
+import com.genovich.visualide.actions.ActionDefinition
+import com.genovich.visualide.actions.ActionLayout
+import com.genovich.visualide.actions.Branch
+import com.genovich.visualide.actions.Construct
 import com.genovich.visualide.actions.ConstructKind
+import com.genovich.visualide.actions.Passing
+import com.genovich.visualide.actions.Ref
+import com.genovich.visualide.actions.Show
+import com.genovich.visualide.actions.StateLoop
+import com.genovich.visualide.actions.Tuple
 import com.genovich.visualide.actions.LoopKind
 import com.genovich.visualide.actions.ScopeKind
 import com.genovich.visualide.analysis.FunctionSignature
@@ -32,4 +42,30 @@ fun signature(
     typeParameters = emptyList(),
     valueParameters = parameters.mapIndexed { i, type -> FunctionSignature.Parameter("p$i", type) },
     returnType = returnType,
+)
+
+private fun finishTurn(vararg tail: ActionLayout) = Passing(listOf(Action("showResult")) + tail)
+
+/** GuessGame as the engine parses it from demo/GuessGameDemo. */
+@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+val GUESS_GAME = ActionDefinition(
+    name = "GuessGame",
+    body = StateLoop(
+        UPDATE_LOOP_UNTIL,
+        Passing(
+            listOf(
+                Action("askGuess"),
+                Tuple(Ref("state"), Ref("step1")),
+                Action("compare"),
+                Branch(
+                    listOf(
+                        Branch.Case("specimen.TooLow", finishTurn(Ref("state"), Construct(UPDATE_LOOP_UNTIL.again))),
+                        Branch.Case("specimen.TooHigh", finishTurn(Ref("state"), Construct(UPDATE_LOOP_UNTIL.again))),
+                        Branch.Case("specimen.Correct", finishTurn(Construct(UPDATE_LOOP_UNTIL.exit))),
+                    ),
+                ),
+            ),
+        ),
+    ),
+    portDefaults = mapOf("askGuess" to Show, "showResult" to Show),
 )
