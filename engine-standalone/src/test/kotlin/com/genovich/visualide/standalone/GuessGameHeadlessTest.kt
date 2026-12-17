@@ -9,6 +9,8 @@ import com.genovich.visualide.actions.LoopKind
 import com.genovich.visualide.actions.Passing
 import com.genovich.visualide.actions.Ref
 import com.genovich.visualide.actions.ScopeKind
+import com.genovich.visualide.actions.EndlessLoopKind
+import com.genovich.visualide.actions.RaceKind
 import com.genovich.visualide.actions.Show
 import com.genovich.visualide.actions.StateLoop
 import com.genovich.visualide.actions.Tuple
@@ -188,5 +190,8 @@ class GuessGameHeadlessTest {
             .describedAs("whileActive only: kotlinx.coroutines.internal.loop is internal")
             .containsExactly(ScopeKind("com.genovich.components.whileActive", ScopeKind.Returns.Nothing))
         assertThat(palette.loopKinds).containsExactly(UPDATE_LOOP_UNTIL)
+        assertThat(palette.endlessLoopKinds).containsExactly(EndlessLoopKind("com.genovich.components.updateLoop"))
+        // Not inline, and its last branch a vararg: the real overloads all classify as one race.
+        assertThat(palette.raceKinds).containsExactly(RaceKind("com.genovich.components.parallel"))
     }
 }

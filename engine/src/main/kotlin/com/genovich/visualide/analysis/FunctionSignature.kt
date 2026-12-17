@@ -32,7 +32,8 @@ data class FunctionSignature(
     /** A class constructor rather than a named function (design.md §2.5's Construct). */
     val isConstructor: Boolean = false,
 ) {
-    data class Parameter(val name: String, val type: TypeShape)
+    /** [isVararg]: a `vararg` parameter, whose [type] the host may give as the element or as its array. */
+    data class Parameter(val name: String, val type: TypeShape, val isVararg: Boolean = false)
 }
 
 /** A [FunctionSignature] type, reduced to the distinctions node recognition needs. */

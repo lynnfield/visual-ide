@@ -145,7 +145,9 @@ object StandaloneKotlinAnalysis {
     /** UAST turns `= expr` into `{ return expr }`; both reduce to the returned expression here. */
     private fun returnedExpression(function: KtDeclarationWithBody): KtExpression? =
         when (val body = function.bodyExpression) {
-            is KtBlockExpression -> body.statements.filterIsInstance<KtReturnExpression>().firstOrNull()?.returnedExpression
+            // Only `{ return <expr> }`: statements before the return would be dropped without a
+            // trace, so a longer block is handed on whole, where no node parser accepts it.
+            is KtBlockExpression -> if (body.statements.size > 1) body else body.statements.filterIsInstance<KtReturnExpression>().firstOrNull()?.returnedExpression
             else -> body
         }
 
@@ -265,8 +267,8 @@ object StandaloneKotlinAnalysis {
     // ---- Palette discovery: no stub index headless, so walk the library packages' scopes. ----
 
     /**
-     * Every inline top-level function in [packages] (outside the Kotlin stdlib) that could be a
-     * node kind, as seen from [anchor]'s module: the raw material for `NodePalette.of`. `internal`
+     * Every inline top-level function in [packages] (outside the Kotlin stdlib), and every one with
+     * three or more parameters (a race isn't inline), that could be a node kind, as seen from [anchor]'s module: the raw material for `NodePalette.of`. `internal`
      * ones are skipped here already; `NodePalette` would drop them anyway ([FunctionSignature.isPublic]).
      */
     fun discoverTopLevelFunctions(anchor: KtElement, packages: Collection<String>): List<FunctionSignature> =
@@ -275,7 +277,8 @@ object StandaloneKotlinAnalysis {
                 .filterNot { it == "kotlin" || it.startsWith("kotlin.") }
                 .mapNotNull { findPackage(FqName(it)) }
                 .flatMap { it.packageScope.callables.filterIsInstance<KaNamedFunctionSymbol>().toList() }
-                .filter { it.isInline && it.valueParameters.size in 1..2 && it.isPublicApi() }
+                // Scope calls and loops are inline with one or two parameters; a race takes three or more.
+                .filter { (it.isInline && it.valueParameters.size in 1..2 || it.valueParameters.size >= 3) && it.isPublicApi() }
                 .mapNotNull { signatureOf(it) }
                 .distinct()
         }
@@ -295,7 +298,7 @@ object StandaloneKotlinAnalysis {
             isExtension = symbol.isExtension,
             typeParameters = symbol.typeParameters.map { it.name.asString() },
             valueParameters = symbol.valueParameters.map { parameter ->
-                FunctionSignature.Parameter(parameter.name.asString(), typeShapeOf(parameter.returnType))
+                FunctionSignature.Parameter(parameter.name.asString(), typeShapeOf(parameter.returnType), parameter.isVararg)
             },
             returnType = typeShapeOf(symbol.returnType),
         )
@@ -311,7 +314,7 @@ object StandaloneKotlinAnalysis {
             isExtension = false,
             typeParameters = symbol.typeParameters.map { it.name.asString() },
             valueParameters = symbol.valueParameters.map { parameter ->
-                FunctionSignature.Parameter(parameter.name.asString(), typeShapeOf(parameter.returnType))
+                FunctionSignature.Parameter(parameter.name.asString(), typeShapeOf(parameter.returnType), parameter.isVararg)
             },
             returnType = typeShapeOf(symbol.returnType),
             isConstructor = true,

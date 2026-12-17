@@ -80,6 +80,9 @@ question — before grepping or reading files blind:
   writes a generated `RunJournal.kt` + `<Name>Recording.kt` into the project's tests), the run view
   (`trace_run` as an MCP App) and `replay` (a journal as a generated regression test), plus the
   `replay` skill.
+- **`docs/jetnews.md`** — M6, JetNews with Claude as author: the engine on the real Android app
+  (`lynnfield/compose-samples`), coverage numbers, the `Race`/`EndlessLoop` nodes, leaf classes, and
+  the parse failures that used to drop code silently (nested port calls, statements before `return`).
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 
@@ -214,6 +217,14 @@ Current node types, each in its own file:
   `S` (loop again) and one carrying `R` (exit) — i.e. `OneOf.First`/`OneOf.Second`, unnamed by the
   plugin. The step lambda's parameter is always `state`; the result type is the exit case's
   wrapped type (recorded by `Construct.inferType` in the `scope` map).
+- `EndlessLoop` — a **library-derived** state loop that never returns (M6, JetNews): e.g. the real
+  `updateLoop(input) { state -> … }`, the step's result being the next state. `EndlessLoopKind` is
+  inferred from `inline fun <S> f(initial: S, step: (S) -> S): Nothing`; the step may also leave its
+  parameter implicit.
+- `Race` — a **library-derived** race (design.md D13, M6): e.g. the real
+  `parallel(input, { … }, { … }, …)`, every branch on the same input, the first to finish wins.
+  `RaceKind` is inferred from `fun <I, O> f(input: I, b1: (I) -> O, b2: (I) -> O, vararg …): O`
+  (not inline); branch lambdas may name their parameter freely. `RunTrace` doesn't walk races yet.
 - `Construct` — design.md §2.5's Construct, single-argument form (`pkg.Case(x)`): a built-in
   Kotlin construct; ends a `StateLoop` step with its again/exit case.
 - `TodoStub` — placeholder generated/rendered when a slot is empty.

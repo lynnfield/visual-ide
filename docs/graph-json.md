@@ -17,6 +17,7 @@ output for `demo/GuessGameDemo`.
     "file": "src/main/kotlin/specimen/GuessGame.kt",   // relative to the project, or null
     "drifted": false,          // @Diagram checksum doesn't match: the body was hand-edited
     "error": null,             // why the body didn't parse (then root is null)
+                               // "leaf": true, only on a class with no Action ports (error says so)
     "typeParameters": [],      // the class's own; ["Input", "T1", …] when it leaves types open
     "inputType": "kotlin.Int", "outputType": "kotlin.Unit",
     "ports": [ { "name": "askGuess", "inputType": "kotlin.Int", "outputType": "kotlin.Int",
@@ -31,7 +32,9 @@ output for `demo/GuessGameDemo`.
     "code": { "function": "…", "assembly": "…", "uiStateFlow": "…" }
   } ],
   "palette": { "scopes": ["com.genovich.components.whileActive"],
-               "loops": ["com.genovich.components.updateLoopUntil"] }
+               "loops": ["com.genovich.components.updateLoopUntil"],
+               "endlessLoops": ["com.genovich.components.updateLoop"],
+               "races": ["com.genovich.components.parallel"] }
 }
 ```
 
@@ -51,13 +54,15 @@ output for `demo/GuessGameDemo`.
   `Todo`) come from the class's declared types where it has them and from structural inference
   where it leaves them open (`docs/port-types.md`). A renderer shortens them for display.
 - **Kinds** are the engine's nodes: `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`,
-  `StateLoop`, `Construct`, plus `Todo` for an empty branch arm. `attrs` are strings:
+  `StateLoop`, `EndlessLoop`, `Race`, `Construct`, plus `Todo` for an empty branch arm or race branch. `attrs` are strings:
   - `Action`: `port`, `tFunction` (`"true"`/`"false"`).
   - `Ref`: `name`, `source` (id of the node that binds the name, or `"input"` for the definition's own
     input).
   - `Branch`: `case0…caseN` (sealed case FQNs), `binds` (`branch`).
   - `ScopeCall`: `fqName`, `returns` (`Nothing` or `BlockResult`).
   - `StateLoop`: `fqName`, `again`, `exit` (the case constructors' FQNs), `binds` (`state`).
+  - `EndlessLoop`: `fqName`, `binds` (`state`); its child's slot is `step`.
+  - `Race`: `fqName`; its children's slots are `branch 1…N`.
   - `Construct`: `fqName`, and `role` (`again`/`exit`) plus `loop` (the loop's id) inside a loop.
 - **Edges**: `flow` joins consecutive steps of a sequence (a step's result is the next one's input);
   `value` goes from the node that binds a name (a step, the loop for `state`, the branch for

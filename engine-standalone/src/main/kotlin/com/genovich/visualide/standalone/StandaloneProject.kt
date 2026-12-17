@@ -51,6 +51,12 @@ class StandaloneProject private constructor(
         val bodyError: Throwable?,
         /** The class itself, for anchoring problems to lines ([Checker]). */
         val declaration: KtClassOrObject,
+        /**
+         * A leaf: an `Action` with no `Action` ports, whose body is plain Kotlin over a platform
+         * object (`store.toggle(input)`, `call.await()`). It is a port's implementation, not a flow,
+         * so its body isn't parsed: [bodyError] is null and [definition] has no body.
+         */
+        val leaf: Boolean = false,
     )
 
     /** Every class extending `com.genovich.components.Action`, parsed (design.md §2.7's grammar). */
@@ -63,6 +69,9 @@ class StandaloneProject private constructor(
                 val info = StandaloneKotlinAnalysis.parseClass(ktClass)
                 val parsed = ActionDefinition.parse(info) ?: return@mapNotNull null
                 val bodyError = info.invokeBody?.let { ActionLayout.parse(it).exceptionOrNull() }
+                if (bodyError != null && info.declaredTypes?.ports?.isEmpty() == true) {
+                    return@mapNotNull Definition(file, parsed.copy(body = null), null, ktClass, leaf = true)
+                }
                 val withPorts = assemblies
                     .filter { it.containingKtFile.packageFqName == file.packageFqName }
                     .firstNotNullOfOrNull { assembly ->
@@ -166,3 +175,6 @@ class StandaloneProject private constructor(
             }
     }
 }
+
+/** What a leaf's flow shows instead of a body ([StandaloneProject.Definition.leaf]). */
+const val LEAF_NOTE = "a leaf: no Action ports, its body is plain Kotlin over a platform object"

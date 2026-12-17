@@ -152,9 +152,12 @@ data class RunTrace(
                 }
 
                 "StateLoop" -> loop(node, input, env)
+                "EndlessLoop" -> endless(node, input, env)
                 "ScopeCall" -> if (node.attrs["returns"] == "Nothing") forever(node, input, env) else walk(node.children.single(), input, env)
                 "Construct" -> V.Constructed(node.attrs["fqName"] ?: node.label, input)
                 "Todo" -> diverge(id, "the run reaches an empty arm (TODO)")
+                // Its branches run at once and their calls interleave in the journal: not traced yet.
+                "Race" -> diverge(id, "can't trace a race (${node.label}) yet: its branches' calls interleave")
                 else -> diverge(id, "can't walk a ${node.kind} node")
             }
         }
@@ -174,6 +177,17 @@ data class RunTrace(
                     exit -> return built.inner
                     else -> diverge(node.id, "the step built ${built.fqName}, neither again nor exit")
                 }
+                if (next == before && ++empty > MAX_EMPTY_ITERATIONS) diverge(node.id, "the loop goes round without calling any port")
+            }
+        }
+
+        /** A loop that never returns (`updateLoop`): each step's result is the next state. */
+        fun endless(node: FlowGraph.Node, input: V, env: Map<String, V>): V {
+            var state = input
+            var empty = 0
+            while (true) {
+                val before = next
+                state = walk(node.children.single(), state, env + ("state" to state))
                 if (next == before && ++empty > MAX_EMPTY_ITERATIONS) diverge(node.id, "the loop goes round without calling any port")
             }
         }

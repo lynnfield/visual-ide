@@ -91,6 +91,14 @@ class GuessGame(
      named `state`, its body is one expression (usually `run { }`), and each step ends in
      `OneOf.First(nextState)` to loop again or `OneOf.Second(result)` to exit.
    - `whileActive { ... }`: repeats its block until the coroutine is cancelled.
+   - `updateLoop(previous) { state -> ... }`: a loop that never returns; whatever the step returns
+     is the next `state`. A step that ignores the state may leave the parameter out.
+   - `parallel(previous, { ... }, { ... }, ...)`: a race. Every branch gets the same input, the
+     first to finish wins and the others are cancelled (a screen waiting for one of several user
+     actions). Each branch is one expression; name its parameter freely or use `it`.
+
+A port call's argument is the value flowing in, never another port call: `f(g(x))` must be two
+steps, `val step1 = g(x)` then `val step2 = f(step1)`, or the check reports it.
 
 Write the ports and the class with their real types, as above: the engine reads them from the
 class and keeps them in everything it generates and in the flow the user reviews (each box shows

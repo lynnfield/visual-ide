@@ -13,7 +13,7 @@ object GraphJson {
         "format" to FlowGraph.FORMAT,
         "version" to FlowGraph.VERSION,
         "definitions" to definitions.map { it.toJson() },
-        "palette" to palette?.let { linkedMapOf("scopes" to it.scopes, "loops" to it.loops) },
+        "palette" to palette?.let { linkedMapOf("scopes" to it.scopes, "loops" to it.loops, "endlessLoops" to it.endlessLoops, "races" to it.races) },
     )
 
     private fun FlowGraph.Definition.toJson(): Map<String, Any?> = linkedMapOf(
@@ -21,6 +21,7 @@ object GraphJson {
         "file" to file,
         "drifted" to drifted,
         "error" to error,
+    ) + (if (leaf) mapOf("leaf" to true) else emptyMap()) + linkedMapOf(
         "typeParameters" to typeParameters,
         "inputType" to inputType,
         "outputType" to outputType,

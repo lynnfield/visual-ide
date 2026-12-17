@@ -5,8 +5,10 @@ import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.actions.Branch
 import com.genovich.visualide.actions.Construct
+import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.NodePalette
 import com.genovich.visualide.actions.Passing
+import com.genovich.visualide.actions.Race
 import com.genovich.visualide.actions.Ref
 import com.genovich.visualide.actions.ScopeCall
 import com.genovich.visualide.actions.Show
@@ -50,6 +52,8 @@ data class FlowGraph(
         val diff: FlowDiff.DefinitionDiff? = null,
         /** Set by `trace_run`: a recorded run placed on this flow (M5, `docs/record-replay.md`). */
         val run: com.genovich.visualide.run.RunTrace? = null,
+        /** A leaf: no `Action` ports, a port's plain-Kotlin implementation with no flow to draw ([error] says so). */
+        val leaf: Boolean = false,
     )
 
     data class Port(
@@ -64,7 +68,7 @@ data class FlowGraph(
 
     data class Node(
         val id: String,
-        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `Construct`, or `Todo`. */
+        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `EndlessLoop`, `Race`, `Construct`, or `Todo`. */
         val kind: String,
         val label: String,
         val parent: String?,
@@ -86,6 +90,8 @@ data class FlowGraph(
     data class Palette(
         val scopes: List<String>,
         val loops: List<String>,
+        val endlessLoops: List<String> = emptyList(),
+        val races: List<String> = emptyList(),
     )
 
     companion object {
@@ -101,6 +107,8 @@ data class FlowGraph(
         fun paletteOf(palette: NodePalette) = Palette(
             scopes = palette.scopeKinds.map { it.fqName },
             loops = palette.loopKinds.map { it.fqName },
+            endlessLoops = palette.endlessLoopKinds.map { it.fqName },
+            races = palette.raceKinds.map { it.fqName },
         )
 
         fun definitionOf(definition: ActionDefinition, file: String? = null, error: String? = null): Definition {
@@ -230,6 +238,27 @@ data class FlowGraph(
                     attrs["binds"] = StateLoop.STATE_NAME
                     child(layout.body, 0, "step", scope.with(StateLoop.STATE_NAME, id))
                     "StateLoop" to layout.kind.label
+                }
+
+                is EndlessLoop -> {
+                    attrs["fqName"] = layout.kind.fqName
+                    attrs["binds"] = EndlessLoop.STATE_NAME
+                    child(layout.body, 0, "step", scope.with(EndlessLoop.STATE_NAME, id))
+                    "EndlessLoop" to layout.kind.label
+                }
+
+                is Race -> {
+                    attrs["fqName"] = layout.kind.fqName
+                    layout.branches.forEachIndexed { i, branch ->
+                        if (branch == null) {
+                            val todoId = "$id.$i"
+                            nodes.add(Node(todoId, "Todo", "TODO", id, "branch ${i + 1}", emptyList(), emptyMap()))
+                            children.add(todoId)
+                        } else {
+                            child(branch, i, "branch ${i + 1}", scope)
+                        }
+                    }
+                    "Race" to layout.kind.label
                 }
 
                 is Construct -> {
