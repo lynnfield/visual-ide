@@ -57,13 +57,14 @@ data class Branch(
         )
     }
 
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String = cases
-        .map { case -> case.body?.inferType(input, fresh, ports, scope) ?: TYPE_NOTHING }
+        .map { case -> case.body?.inferType(input, fresh, ports, scope, observe) ?: TYPE_NOTHING }
         .firstOrNull()
         ?: TYPE_NOTHING
 

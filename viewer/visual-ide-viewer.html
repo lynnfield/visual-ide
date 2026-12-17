@@ -109,6 +109,7 @@
   path.value.show { opacity: .95; }
   text.edge { fill: var(--muted); font: 10px var(--sans); }
   text.case { fill: var(--ink); font: 600 11px var(--mono); }
+  text.types { fill: var(--muted); font: 11px var(--mono); }
   text.loopLabel { fill: var(--again); font: 600 10px var(--sans); }
   .hidden { display: none; }
   @media (max-width: 720px) {
@@ -214,6 +215,12 @@
   const ctx = document.createElement("canvas").getContext("2d");
   function textWidth(s, font) { ctx.font = font; return ctx.measureText(s).width; }
   const MONO = "13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  const SMALL_MONO = "11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  // Types arrive fully qualified (kotlin.Pair<kotlin.Int, specimen.Comparison>); boxes show them
+  // without packages (Pair<Int, Comparison>), the side panel and tooltips in full.
+  const shortType = (t) => t == null ? "" : String(t).replace(/\b(?:[a-z_][\w]*\.)+(?=[A-Za-z_])/g, "");
+  const typeLine = (n) => n.attrs && n.attrs.inputType != null ? `${shortType(n.attrs.inputType)} → ${shortType(n.attrs.outputType)}` : "";
+  const TYPE_LINE = 14;
 
   const kids = (n) => n.children.map((c) => state.nodes.get(c)).filter(Boolean);
   const isContainer = (n) => ["Passing", "Tuple", "Branch", "StateLoop", "ScopeCall"].includes(n.kind);
@@ -230,8 +237,9 @@
     }
     switch (n.kind) {
       case "Action": {
-        const eff = n.attrs.tFunction === "true";
-        return n.size = { w: Math.max(120, textWidth(n.label, MONO) + (eff ? 64 : 32)), h: eff ? 46 : 40 };
+        const eff = n.attrs.tFunction === "true", types = typeLine(n);
+        return n.size = { w: Math.max(120, textWidth(n.label, MONO) + (eff ? 64 : 32), types ? textWidth(types, SMALL_MONO) + (eff ? 44 : 20) : 0),
+          h: (eff ? 46 : 40) + (types ? TYPE_LINE : 0) };
       }
       case "Ref": return n.size = { w: textWidth(n.label, MONO) + 38, h: 28 };
       case "Construct": return n.size = { w: textWidth(n.label, MONO) + 62, h: 30 };
@@ -355,7 +363,7 @@
     const root = def.root && state.nodes.get(def.root);
 
     // Entry and exit pills: the definition's own input and output.
-    const inLabel = `input: ${def.inputType}`, outLabel = `→ ${def.outputType}`;
+    const inLabel = `input: ${shortType(def.inputType)}`, outLabel = `→ ${shortType(def.outputType)}`;
     const inW = textWidth(inLabel, MONO) + 30, outW = textWidth(outLabel, MONO) + 30;
     const body = root ? (measure(root), root.size)
       : { w: 140, h: 34, todo: true };
@@ -409,7 +417,7 @@
     }
     const cs = kids(n);
     switch (n.kind) {
-      case "Action": return drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "");
+      case "Action": return drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "", null, typeLine(n));
       case "Ref": return drawLeaf(n, layers.nodes, "ref", `↖ ${n.label}`);
       case "Construct": {
         const role = n.attrs.role;
@@ -479,7 +487,7 @@
     }
   }
 
-  function drawLeaf(n, parent, cls, label) {
+  function drawLeaf(n, parent, cls, label, types) {
     const g = el("g", { class: `node ${cls}`, "data-id": n.id, tabindex: n.kind === "Endpoint" || n.id === "_empty" ? -1 : 0, role: "button",
       "aria-label": `${n.kind} ${n.label}` }, parent);
     el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: n.kind === "Ref" || n.kind === "Construct" || n.kind === "Endpoint" ? n.size.h / 2 : 7 }, g);
@@ -488,10 +496,15 @@
       text(g, n.x + 10, n.y + n.size.h / 2, "T", "tag", "start");
       el("line", { x1: n.x + 24, y1: n.y + 6, x2: n.x + 24, y2: n.y + n.size.h - 6, stroke: "var(--effect)", "stroke-width": 1.2 }, g);
       text(g, n.x + n.size.w - 8, n.y + 9, "outside", "small", "end");
-      text(g, n.x + 24 + (n.size.w - 24) / 2, n.y + n.size.h / 2 + 2, label || n.label);
+      const cx = n.x + 24 + (n.size.w - 24) / 2, cy = n.y + n.size.h / 2 + 2;
+      text(g, cx, types ? cy - TYPE_LINE / 2 : cy, label || n.label);
+      if (types) text(g, cx, cy + TYPE_LINE / 2 + 2, types, "types");
     } else {
-      text(g, n.x + n.size.w / 2, n.y + n.size.h / 2, label || n.label);
+      const cx = n.x + n.size.w / 2, cy = n.y + n.size.h / 2;
+      text(g, cx, types ? cy - TYPE_LINE / 2 : cy, label || n.label);
+      if (types) text(g, cx, cy + TYPE_LINE / 2 + 2, types, "types");
     }
+    if (types) el("title", {}, g).textContent = `${n.attrs.inputType} → ${n.attrs.outputType}`;
     if (n.kind !== "Endpoint" && n.id !== "_empty") hook(g, n);
     else if (n.id === "_empty" && state.def.error) g.addEventListener("click", () => select(null));
     els.set(n.id, g);
@@ -661,7 +674,7 @@
 
   function definitionPanel(def) {
     const out = [h("h2", {}, def.name)];
-    out.push(kv([["file", def.file], ["signature", `<${def.typeParameters.join(", ")}>  ${def.inputType} → ${def.outputType}`],
+    out.push(kv([["file", def.file], ["signature", `${def.typeParameters.length ? `<${def.typeParameters.join(", ")}>  ` : ""}${def.inputType} → ${def.outputType}`],
       ["drift", def.drifted ? "the body was edited by hand since it was generated" : null]]));
     if (def.error) out.push(h("h2", {}, "Does not parse"), h("div", { class: "error" }, def.error));
     const tf = def.ports.filter((p) => p.tFunction).length;
@@ -670,7 +683,7 @@
       out.push(h("div", { class: `port ${p.tFunction ? "effect" : ""}`,
         onmouseenter: () => highlightPort(p.name, true), onmouseleave: () => highlightPort(p.name, false) },
       h("div", {}, h("b", {}, p.name), p.tFunction ? h("span", { class: "badge" }, "T-function") : null),
-      h("span", {}, `${p.inputType} → ${p.outputType}`),
+      h("span", { title: `${p.inputType} → ${p.outputType}` }, `${shortType(p.inputType)} → ${shortType(p.outputType)}`),
       p.default ? h("span", {}, `default: ${p.default}`) : null));
     }
     const tabs = Object.keys(def.code || {});
@@ -710,9 +723,10 @@
         h("code", {}, port.inputType), " to the outside world (a screen, a user, a service), then continues with what comes back."));
     }
     const pairs = [["label", n.label], ["id", n.id], ["slot", n.slot]];
-    if (port) pairs.push(["type", `${port.inputType} → ${port.outputType}`], ["default", port.default]);
+    if (n.attrs.inputType != null) pairs.push(["type", `${n.attrs.inputType} → ${n.attrs.outputType}`]);
+    if (port) pairs.push(["default", port.default]);
     if (n.kind === "Construct" && n.attrs.role) pairs.push(["role", n.attrs.role === "again" ? "loop again with this state" : "exit the loop with this result"]);
-    for (const [k, v] of Object.entries(n.attrs)) if (!["tFunction", "port", "role", "source", "loop"].includes(k)) pairs.push([k, v]);
+    for (const [k, v] of Object.entries(n.attrs)) if (!["tFunction", "port", "role", "source", "loop", "inputType", "outputType"].includes(k)) pairs.push([k, v]);
     out.push(kv(pairs));
     const links = [];
     if (n.parent) links.push(h("div", {}, "in ", h("a", { class: "link", onclick: () => select(n.parent) }, describe(n.parent))));

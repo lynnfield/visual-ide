@@ -116,9 +116,8 @@ Releasing: the engine changed, so the version is 0.1.1 in `engine-standalone/bui
 
 ## Limitations, feeding M4
 
-- **Structural types.** `generate` writes `Input`, `T1`…`Tn`; its assembly fits a class declared
-  with type parameters in that form. A class with concrete types parses and checks, but its
-  assembly is written by hand. Real port types are M4.
+- ~~**Structural types.**~~ Done in M4's first step (`docs/port-types.md`): the class's own types
+  carry through `generate`, the assembly, the UI-state flow and the graph.
 - **The grammar is still strict.** The hook says where and how to fix freely written code; it
   doesn't accept more of it. Relaxing the cheap points (step parameter name, infix `to`, `when`
   subject) is still open.

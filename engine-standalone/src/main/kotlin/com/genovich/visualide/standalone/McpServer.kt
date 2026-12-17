@@ -145,7 +145,7 @@ class McpServer(
         },
         Tool(
             name = "parse",
-            description = "Show what the diagram engine reads from each Action class: its ports (dependencies) with their inferred Action<In, Out> types, which ports are T-functions (UI boundaries, from <Name>Assembly.kt), drift, and the body as a node outline (StateLoop, Passing, Action, Branch, ...). Use it to confirm a class reads the way you meant.",
+            description = "Show what the diagram engine reads from each Action class: its ports (dependencies) with their Action<In, Out> types (as the class declares them, inferred where it leaves them open), which ports are T-functions (UI boundaries, from <Name>Assembly.kt), drift, and the body as a node outline (StateLoop, Passing, Action, Branch, ...). Use it to confirm a class reads the way you meant.",
             properties = props(pathProperty, "class" to stringProperty("Only this Action class (simple name).")),
         ) { arguments ->
             withProject(arguments) { root, project ->

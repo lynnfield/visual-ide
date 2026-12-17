@@ -20,13 +20,37 @@ interface ActionLayout : Iterable<ActionLayout> {
      * [ActionDefinition.signature]) plus each `Passing` step's `stepN` — mapped to its inferred
      * type, so `Ref("someName")` can recover a real type instead of guessing. Nodes that don't
      * introduce or consume named values (most of them) just thread it through unchanged.
+     *
+     * [observe] is told every node's `input → output` as the walk passes it, so a renderer can
+     * label each box with what flows through it ([com.genovich.visualide.graph.FlowGraph]). Nodes
+     * implement [inferOwnType] and call `inferType` on their children, passing [observe] on.
      */
     fun inferType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: TypeObserver = TypeObserver.NONE,
+    ): String = inferOwnType(input, fresh, ports, scope, observe)
+        .also { output -> observe.observe(this, input, output) }
+
+    /** This node's own step of [inferType]; call [inferType] (not this) on children. */
+    fun inferOwnType(
+        input: String,
+        fresh: () -> String,
+        ports: MutableMap<String, Pair<String, String>>,
+        scope: MutableMap<String, String>,
+        observe: TypeObserver,
     ): String
+
+    /** Sees each node's input and output type during [inferType]. */
+    fun interface TypeObserver {
+        fun observe(layout: ActionLayout, input: String, output: String)
+
+        companion object {
+            val NONE = TypeObserver { _, _, _ -> }
+        }
+    }
 
     /**
      * Matches this node's own generated shape against the engine's expression IR (design.md §4.5,
@@ -45,18 +69,24 @@ interface ActionLayout : Iterable<ActionLayout> {
          * inside IntelliJ's `runBlockingCancellable` threw headless and, with plain `runBlocking`,
          * deadlocked once the tree nested deeper than the pool had workers
          * (`docs/spike-headless-parse.md`, finding 1).
+         *
+         * Lazy: the parsers are the nodes' companions, and initializing a node class initializes
+         * this interface (it has default methods), so an eager list can see a companion that is
+         * still being initialized, as null.
          */
-        private val parsers: List<ExpressionParser<ActionLayout?>> = listOf(
-            Action,
-            ScopeCall,
-            StateLoop,
-            Construct,
-            Passing,
-            TodoStub,
-            Ref,
-            Tuple,
-            Branch,
-        )
+        private val parsers: List<ExpressionParser<ActionLayout?>> by lazy {
+            listOf(
+                Action,
+                ScopeCall,
+                StateLoop,
+                Construct,
+                Passing,
+                TodoStub,
+                Ref,
+                Tuple,
+                Branch,
+            )
+        }
 
         fun parse(expression: Expr): Result<ActionLayout?> = runCatching {
             val (success, fails) = parsers.map { it.parse(expression) }.partition { it.isSuccess }

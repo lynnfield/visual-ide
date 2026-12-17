@@ -36,14 +36,15 @@ data class ScopeCall(
         }
     """.trimIndent()
 
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String {
         // The lambda takes no parameter, so the body reads the enclosing `input` from scope.
-        val bodyType = body?.inferType(input, fresh, ports, scope)
+        val bodyType = body?.inferType(input, fresh, ports, scope, observe)
         return when (kind.returns) {
             ScopeKind.Returns.Nothing -> TYPE_NOTHING
             ScopeKind.Returns.BlockResult -> bodyType ?: TYPE_NOTHING

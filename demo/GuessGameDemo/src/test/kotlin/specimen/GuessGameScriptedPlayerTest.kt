@@ -17,7 +17,7 @@ class GuessGameScriptedPlayerTest {
 
     @Test
     fun scriptedPlayerWins() = runBlocking {
-        val ui = GuessGameUiStateFlow<Int, Int, Comparison, Unit>()
+        val ui = GuessGameUiStateFlow()
         val game = GuessGameAssembly(
             uiStateFlow = ui,
             compare = Action { (secret, guess) ->

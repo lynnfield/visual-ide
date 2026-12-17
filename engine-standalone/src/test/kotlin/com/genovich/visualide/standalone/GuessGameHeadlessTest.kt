@@ -12,6 +12,8 @@ import com.genovich.visualide.actions.ScopeKind
 import com.genovich.visualide.actions.Show
 import com.genovich.visualide.actions.StateLoop
 import com.genovich.visualide.actions.Tuple
+import com.genovich.visualide.analysis.DeclaredTypes
+import com.genovich.visualide.graph.FlowGraph
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.AfterClass
 import org.junit.BeforeClass
@@ -131,6 +133,44 @@ class GuessGameHeadlessTest {
     fun tFunctionPortsComeBackFromTheAssembly() {
         assertThat(definition("GuessGame").definition.portDefaults)
             .isEqualTo(mapOf("askGuess" to Show, "showResult" to Show))
+    }
+
+    @Test
+    fun realPortTypesComeFromTheClass() {
+        val guessGame = definition("GuessGame").definition
+        assertThat(guessGame.declaredTypes).isEqualTo(
+            DeclaredTypes(
+                typeParameters = emptyList(),
+                inputType = "kotlin.Int",
+                outputType = "kotlin.Unit",
+                ports = mapOf(
+                    "askGuess" to ("kotlin.Int" to "kotlin.Int"),
+                    "compare" to ("kotlin.Pair<kotlin.Int, kotlin.Int>" to "specimen.Comparison"),
+                    "showResult" to ("specimen.Comparison" to "kotlin.Unit"),
+                ),
+            ),
+        )
+        val graph = FlowGraph.definitionOf(guessGame)
+        val compare = graph.nodes.single { it.attrs["port"] == "compare" }
+        assertThat(compare.attrs["inputType"]).isEqualTo("kotlin.Pair<kotlin.Int, kotlin.Int>")
+        assertThat(compare.attrs["outputType"]).isEqualTo("specimen.Comparison")
+    }
+
+    @Test
+    fun typesWrittenWithImportsReadFullyQualified() {
+        // Generic, imported `Pair`: type parameters stay bare, classes come back qualified.
+        assertThat(definition("GuessGameWithImports").definition.declaredTypes).isEqualTo(
+            DeclaredTypes(
+                typeParameters = listOf("Input", "T1", "T2", "T3"),
+                inputType = "Input",
+                outputType = "T3",
+                ports = mapOf(
+                    "askGuess" to ("Input" to "T1"),
+                    "compare" to ("kotlin.Pair<Input, T1>" to "T2"),
+                    "showResult" to ("T2" to "T3"),
+                ),
+            ),
+        )
     }
 
     @Test

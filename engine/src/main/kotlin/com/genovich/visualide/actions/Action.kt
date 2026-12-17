@@ -13,11 +13,12 @@ data class Action(
 
     override fun generate(input: String): String = "`$name`($input)"
 
-    override fun inferType(
+    override fun inferOwnType(
         input: String,
         fresh: () -> String,
         ports: MutableMap<String, Pair<String, String>>,
         scope: MutableMap<String, String>,
+        observe: ActionLayout.TypeObserver,
     ): String = ports.getOrPut(name) { input to fresh() }.second
 
     companion object : ActionLayout.ExpressionParser<Action> {

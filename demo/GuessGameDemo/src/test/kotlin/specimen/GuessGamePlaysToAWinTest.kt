@@ -20,7 +20,7 @@ class GuessGamePlaysToAWinTest {
     @Test
     fun playsToAWin() = runBlocking {
         val secret = 42
-        val ui = GuessGameUiStateFlow<Int, Int, Comparison, Unit>()
+        val ui = GuessGameUiStateFlow()
         val game = GuessGameAssembly(
             uiStateFlow = ui,
             compare = Action { (secret, guess) ->
@@ -40,16 +40,14 @@ class GuessGamePlaysToAWinTest {
         val player = launch {
             ui.screen.collect { screen ->
                 when (screen) {
-                    is GuessGameUiStateFlow.Screen.AskGuess<*, *, *, *> -> {
-                        @Suppress("UNCHECKED_CAST")
-                        val request = screen.state.value as com.genovich.components.UiState<Int, Int>
+                    is GuessGameUiStateFlow.Screen.AskGuess -> {
+                        val request = screen.state.value
                         guess = (low + high) / 2
                         request.action(guess)
                     }
 
-                    is GuessGameUiStateFlow.Screen.ShowResult<*, *, *, *> -> {
-                        @Suppress("UNCHECKED_CAST")
-                        val request = screen.state.value as com.genovich.components.UiState<Comparison, Unit>
+                    is GuessGameUiStateFlow.Screen.ShowResult -> {
+                        val request = screen.state.value
                         val result = request.input
                         shown += result
                         when (result) {
