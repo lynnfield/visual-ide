@@ -5,6 +5,7 @@ import com.genovich.visualide.graph.FlowDiff
 import com.genovich.visualide.graph.FlowGraph
 import com.genovich.visualide.graph.GraphJson
 import com.genovich.visualide.run.Recording
+import com.genovich.visualide.run.Replay
 import com.genovich.visualide.run.RunTrace
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -356,13 +357,8 @@ class McpServer(
                     return@withProject toolResult("No $assemblyName.kt next to $name: the recorder wraps it. Run `generate` with write=true first.", isError = true)
                 }
                 val packageName = found.file.packageFqName.asString()
-                val packagePath = packageName.replace('.', File.separatorChar)
-                val testDir = arguments.string("test_dir")?.let { root.resolve(it).toFile().resolve(packagePath) }
-                    ?: sourceDir.path.let { path ->
-                        val marker = "${File.separator}src${File.separator}main${File.separator}"
-                        if (marker !in path) return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
-                        File(path.replaceFirst(marker, "${File.separator}src${File.separator}test${File.separator}"))
-                    }
+                val testDir = testDirOf(root, found, arguments.string("test_dir"))
+                    ?: return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
                 val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
                 testDir.mkdirs()
                 val written = listOf(
@@ -417,6 +413,62 @@ class McpServer(
                 )
             }
         },
+        Tool(
+            name = "replay",
+            description = "Turn a recorded run (a visual-ide.journal file) into a regression test (M5): writes <Name><Run>ReplayTest.kt into the project's tests, next to RunJournal.kt, which it (re)writes too. The test builds the class through <Name>Assembly with every port answering from the recording, and fails at the first call the code makes differently (another port, another input, a missing or extra call), naming it. Use it to pin down a bug's run before fixing it, or to keep a good run as a test. Also reports whether the code as it is now still makes the run (trace_run's verdict).",
+            properties = props(
+                pathProperty,
+                "journal" to stringProperty("The journal file (absolute, or relative to the session's project directory)."),
+                "name" to stringProperty("The run's name in the test class (<Name><Run>ReplayTest). Defaults to the journal's file name: win.journal.json gives Win."),
+                "test_dir" to stringProperty("The test source directory to write into (its package folders are added). Defaults to the class's source root with src/main/ replaced by src/test/."),
+            ),
+            required = listOf("journal"),
+        ) { arguments ->
+            val journalPath = defaultDirectory.resolve(arguments.string("journal")!!).toAbsolutePath().normalize()
+            val journal = try {
+                JournalJson.read(journalPath.toFile().readText())
+            } catch (missing: java.io.IOException) {
+                return@Tool toolResult("Can't read the journal $journalPath: ${missing.message}", isError = true)
+            } catch (invalid: JournalJson.Invalid) {
+                return@Tool toolResult("$journalPath: ${invalid.message}", isError = true)
+            }
+            withProject(arguments) { root, project ->
+                val name = journal.definition.substringAfterLast('.')
+                val found = project.definitions().firstOrNull { it.definition.name == name }
+                    ?: return@withProject toolResult("No Action class named $name (the journal's ${journal.definition}) under $root.", isError = true)
+                if (found.bodyError != null || found.definition.body == null) {
+                    return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
+                }
+                val testDir = testDirOf(root, found, arguments.string("test_dir"))
+                    ?: return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
+                val packageName = found.file.packageFqName.asString()
+                val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
+                val runName = arguments.string("name")?.takeIf { it.isNotBlank() }?.let(Replay::runName) ?: Replay.runName(journalPath.fileName.toString())
+                val generated = Replay.generate(found.definition, journal, runName, source = root.relativizeOrSelf(journalPath))
+                testDir.mkdirs()
+                val written = listOf(
+                    File(testDir, "${Recording.JOURNAL_CLASS}.kt").apply { writeText(header + Recording.journalSource()) },
+                    File(testDir, "${generated.className}.kt").apply { writeText(header + generated.code) },
+                )
+                val definition = flowGraphOf(root, project).definitions.first { it.name == name }
+                val trace = RunTrace.of(definition, journal)
+                toolResult(buildString {
+                    append("Wrote:\n").append(written.joinToString("\n") { "  ${root.relativizeOrSelf(it.toPath())}" })
+                    if (generated.missing.isNotEmpty()) {
+                        append("\n\nThe recorder couldn't write these values as Kotlin; the test has a TODO for each, fill them in: ")
+                        append(generated.missing.joinToString())
+                    }
+                    append("\n\nAgainst the code as it is now: ")
+                    append(
+                        when (trace.status) {
+                            RunTrace.Status.Diverged -> "the test will FAIL. " + trace.format().lines().last()
+                            else -> "the code still makes this run, so the test should pass."
+                        },
+                    )
+                    append("\nRun it with the project's tests (e.g. ./gradlew test --tests '*${generated.className}').")
+                }, isError = false)
+            }
+        },
     )
 
     private fun flowGraphOf(root: Path, project: StandaloneProject) = FlowGraph(
@@ -431,6 +483,16 @@ class McpServer(
     )
 
     // ---- Plumbing ----
+
+    /** Where generated test code for [found] goes: [override] (plus package folders), or its source folder under src/test/. */
+    private fun testDirOf(root: Path, found: StandaloneProject.Definition, override: String?): File? {
+        val packagePath = found.file.packageFqName.asString().replace('.', File.separatorChar)
+        override?.let { return root.resolve(it).toFile().resolve(packagePath) }
+        val path = File(found.file.virtualFilePath).parentFile.path
+        val marker = "${File.separator}src${File.separator}main${File.separator}"
+        if (marker !in path) return null
+        return File(path.replaceFirst(marker, "${File.separator}src${File.separator}test${File.separator}"))
+    }
 
     private fun pathArgument(arguments: JsonObject): Path? =
         arguments.string("path")?.let { defaultDirectory.resolve(it).toAbsolutePath().normalize() }
@@ -479,6 +541,8 @@ class McpServer(
             Visual IDE reads functions-based Kotlin (com.genovich.components Action classes) as flow diagrams.
             After editing an Action class run `check`; `parse` shows how the engine reads a class; `generate`
             writes its <Name>Assembly.kt and <Name>UiStateFlow.kt; `show_flow` draws the flow for the user.
+            Runs: `record` sets up recording a run in a test, `trace_run` draws a recorded run on the flow,
+            `replay` turns it into a regression test (the replay skill).
             The shape rules are in the functions-based skill.
         """.trimIndent()
 
