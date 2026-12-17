@@ -75,7 +75,7 @@ class McpServerTest {
         assertThat(responses.map { it["id"]!!.jsonPrimitive.content }).containsExactly("1", "2", "3", "4", "5", "6")
         assertThat(responses[0]["result"]!!.jsonObject["protocolVersion"]!!.jsonPrimitive.content).isEqualTo("2025-06-18")
         assertThat(responses[1]["result"]!!.jsonObject["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
-            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow", "flow_diff")
+            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow", "flow_diff", "trace_run")
         assertThat(responses[2].text()).startsWith("OK: 1 Action class in 4 functions-based files")
         assertThat(responses[2]["result"]!!.jsonObject["structuredContent"]!!.jsonObject["ok"]!!.jsonPrimitive.boolean).isTrue()
         assertThat(responses[3].text())
@@ -207,6 +207,30 @@ class McpServerTest {
 
         assertThat(missing.isError()).isTrue()
         assertThat(missing.text()).startsWith("No commit named `nope`")
+    }
+
+    @Test
+    fun `trace_run places the demo's recorded win on the flow, and finds where a change breaks it`() {
+        val project = demoCopy()
+        val (win, missing) = serve(
+            project,
+            call(1, "trace_run", """{"journal":"journals/win.journal.json"}"""),
+            call(2, "trace_run", """{"journal":"journals/nope.json"}"""),
+        )
+        assertThat(win.isError()).isFalse()
+        assertThat(win.text())
+            .startsWith("Run of specimen.GuessGame: 9 recorded call(s) placed on the flow")
+            .contains("#0 0.0.0 askGuess [T]: 42 -> 50")
+            .contains("#2 0.0.3.1.0 showResult [T]: TooHigh -> kotlin.Unit")
+            .contains("#8 0.0.3.2.0 showResult [T]: Correct -> kotlin.Unit")
+            .endsWith("Finished: the flow returned after exactly the recorded calls.")
+        assertThat(missing.isError()).isTrue()
+
+        // A planted bug: compare gets the guess first. The old recording shows where it bites.
+        val game = File(project, "src/main/kotlin/specimen/GuessGame.kt")
+        game.writeText(game.readText().replace("val step2 = state.to(step1)", "val step2 = step1.to(state)"))
+        val (changed) = serve(project, call(3, "trace_run", """{"journal":"journals/win.journal.json"}"""))
+        assertThat(changed.text()).endsWith("DIVERGED at 0.0.2 (recorded call #1): `compare` gets (50, 42) here, the recording has (42, 50)")
     }
 
     @Test

@@ -74,6 +74,9 @@ question — before grepping or reading files blind:
   standalone adapter; `signature()` starts from them, generation and every graph node carry them.
 - **`docs/flow-diff.md`** — M4 step 3: `FlowDiff` (graph tree diff, steps matched by content),
   the `flow_diff` MCP tool (working tree vs a git revision via `GitRevision`), the viewer's marks.
+- **`docs/record-replay.md`** — M5, record and replay at T-functions: the `visual-ide.journal`
+  format, `RunTrace` (a recorded run's port calls placed on the flow by walking the graph, and where
+  a change makes the code diverge from it), the `trace_run` MCP tool.
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 
