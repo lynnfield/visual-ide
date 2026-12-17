@@ -1,52 +1,86 @@
 name: Engine release
 
 # Publishes the headless engine the Claude plugin downloads on first use
-# (claude-plugin/scripts/engine): push a tag `engine-v<version>` matching
-# engine-standalone/build.gradle.kts's `version` and claude-plugin/scripts/engine-version.
+# (claude-plugin/scripts/engine) as the GitHub release `engine-v<version>`.
+#
+# Normally nothing to do by hand: bump the version in engine-standalone/build.gradle.kts,
+# claude-plugin/scripts/engine-version and claude-plugin/.claude-plugin/plugin.json, merge to main,
+# and this workflow tests, packages, tags and releases it. A version that is already released is
+# left alone. Pushing an `engine-v*` tag yourself still works, and so does a manual run (with a tag
+# to rebuild that tag's assets, or without one to release main's version).
 on:
   push:
+    branches: [ main ]
+    paths:
+      - claude-plugin/scripts/engine-version
+      - engine-standalone/build.gradle.kts
+      - .github/workflows/engine-release.yml
     tags: [ 'engine-v*' ]
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing tag to (re)build, e.g. engine-v0.1.0
-        required: true
+        description: Existing tag to rebuild, e.g. engine-v0.1.0 (empty = release the branch's version)
+        required: false
 
 permissions:
   contents: write
+
+concurrency:
+  group: engine-release
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ github.event.inputs.tag || github.sha }}
+
+      - name: Decide the release
+        run: |
+          version="$(tr -d '[:space:]' < claude-plugin/scripts/engine-version)"
+          if [ -n "${{ github.event.inputs.tag }}" ]; then
+            tag="${{ github.event.inputs.tag }}"; mode=rebuild
+          elif [ "${{ github.ref_type }}" = tag ]; then
+            tag="${{ github.ref_name }}"; mode=rebuild
+          else
+            tag="engine-v$version"; mode=new
+            if gh release view "$tag" >/dev/null 2>&1; then
+              echo "$tag is already released; nothing to do."
+              mode=skip
+            fi
+          fi
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag#engine-v}" >> "$GITHUB_ENV"
+          echo "MODE=$mode" >> "$GITHUB_ENV"
+
+      - name: Check the versions agree
+        if: env.MODE != 'skip'
+        run: |
+          grep -q "^version = \"$VERSION\"" engine-standalone/build.gradle.kts
+          test "$(tr -d '[:space:]' < claude-plugin/scripts/engine-version)" = "$VERSION"
+          grep -q "\"version\": \"$VERSION\"" claude-plugin/.claude-plugin/plugin.json
 
       - uses: actions/setup-java@v4
+        if: env.MODE != 'skip'
         with:
           distribution: temurin
           java-version: 21
 
       - uses: gradle/actions/setup-gradle@v4
-
-      - name: Check the versions agree
-        run: |
-          version="${TAG#engine-v}"
-          grep -q "^version = \"$version\"" engine-standalone/build.gradle.kts
-          test "$(tr -d '[:space:]' < claude-plugin/scripts/engine-version)" = "$version"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+        if: env.MODE != 'skip'
 
       - name: Test and package the engine
+        if: env.MODE != 'skip'
         working-directory: engine-standalone
         run: ./gradlew test distTar --console=plain
 
       - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        if: env.MODE != 'skip'
         run: |
           cd engine-standalone/build/distributions
           asset="visual-ide-engine-$VERSION.tar.gz"
@@ -54,6 +88,8 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$asset" "$asset.sha256" --clobber
           else
-            gh release create "$TAG" "$asset" "$asset.sha256" --title "Visual IDE engine $VERSION" \
+            # Creates the tag too, on the commit that was just tested.
+            gh release create "$TAG" "$asset" "$asset.sha256" --target "$(git rev-parse HEAD)" \
+              --title "Visual IDE engine $VERSION" \
               --notes "The headless engine the Claude plugin downloads on first use. Needs Java 21+."
           fi
