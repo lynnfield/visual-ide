@@ -53,10 +53,12 @@ Claude about this node" later; nothing consumes it yet.
 - **As an artifact** (works today, in claude.ai and the apps): `visual-ide-engine --graph <dir>` →
   `node viewer/embed.mjs` → publish the HTML. `viewer/examples/guess-game.html` is GuessGame built
   this way.
-- **As an MCP App** (M4): the plugin's MCP server registers the page as a `ui://visual-ide/flow`
-  resource (`text/html;profile=mcp-app`) and `show_flow` points at it with `_meta.ui.resourceUri`,
-  returning the graph as `structuredContent`. Same page, nothing embedded. Hosts without MCP Apps get
-  the terminal fallback the plan already has (an HTML file + Mermaid).
+- **As an MCP App** (M4, done): the plugin's MCP server serves the page as the `ui://visual-ide/flow`
+  resource (`text/html;profile=mcp-app`, the same bytes as `visual-ide-viewer.html`, empty slot) and
+  `show_flow` points at it with `_meta.ui.resourceUri`, returning the graph as `structuredContent`.
+  Hosts without MCP Apps get the file `show_flow` also writes. Checked against a stub host (the
+  page's `ui/initialize` → `initialized` → `tool-result` round trip, drawn with Playwright); not yet
+  in a real host.
 - **Anywhere else**: it's a static file; open it in a browser.
 
 ## Editing: not in v1

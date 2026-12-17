@@ -69,7 +69,12 @@ class McpServer(
             "initialize" -> result(id, buildJsonObject {
                 val requested = params["protocolVersion"]?.jsonPrimitive?.contentOrNull
                 put("protocolVersion", requested?.takeIf { it in SUPPORTED_PROTOCOLS } ?: SUPPORTED_PROTOCOLS.first())
-                putJsonObject("capabilities") { putJsonObject("tools") { put("listChanged", false) } }
+                putJsonObject("capabilities") {
+                    putJsonObject("tools") { put("listChanged", false) }
+                    // The flow viewer, as an MCP App (`show_flow` links to it).
+                    putJsonObject("resources") { put("listChanged", false) }
+                    putJsonObject("extensions") { putJsonObject(MCP_APPS_EXTENSION) { putJsonArray("mimeTypes") { add(JsonPrimitive(MCP_APP_MIME_TYPE)) } } }
+                }
                 putJsonObject("serverInfo") {
                     put("name", "visual-ide")
                     put("version", VERSION)
@@ -79,6 +84,33 @@ class McpServer(
 
             "ping" -> result(id, JsonObject(emptyMap()))
             "tools/list" -> result(id, buildJsonObject { put("tools", JsonArray(tools.map { it.descriptor() })) })
+            "resources/list" -> result(id, buildJsonObject {
+                putJsonArray("resources") {
+                    add(buildJsonObject {
+                        put("uri", FLOW_VIEW_URI)
+                        put("name", "flow")
+                        put("title", "Visual IDE flow")
+                        put("description", "The flow viewer: draws the graph a show_flow result carries.")
+                        put("mimeType", MCP_APP_MIME_TYPE)
+                    })
+                }
+            })
+            "resources/templates/list" -> result(id, buildJsonObject { putJsonArray("resourceTemplates") {} })
+            "resources/read" -> {
+                val uri = params["uri"]?.jsonPrimitive?.contentOrNull
+                if (uri != FLOW_VIEW_URI) return error(id, -32002, "resource not found: $uri")
+                result(id, buildJsonObject {
+                    putJsonArray("contents") {
+                        add(buildJsonObject {
+                            put("uri", FLOW_VIEW_URI)
+                            put("mimeType", MCP_APP_MIME_TYPE)
+                            put("text", Viewer.page())
+                            // No network at all: the page is self-contained.
+                            putJsonObject("_meta") { putJsonObject("ui") { put("prefersBorder", true) } }
+                        })
+                    }
+                })
+            }
             "tools/call" -> {
                 val name = params["name"]?.jsonPrimitive?.contentOrNull
                 val tool = tools.firstOrNull { it.name == name }
@@ -100,11 +132,19 @@ class McpServer(
         val description: String,
         val properties: JsonObject,
         val required: List<String> = emptyList(),
+        /** An MCP App (`ui://…`) that renders this tool's results, when it has one. */
+        val uiResource: String? = null,
         val call: (JsonObject) -> JsonObject,
     ) {
         fun descriptor() = buildJsonObject {
             put("name", name)
             put("description", description)
+            uiResource?.let { uri ->
+                putJsonObject("_meta") {
+                    putJsonObject("ui") { put("resourceUri", uri) }
+                    put("ui/resourceUri", uri) // the older key, for hosts that only read that
+                }
+            }
             putJsonObject("inputSchema") {
                 put("type", "object")
                 put("properties", properties)
@@ -237,8 +277,9 @@ class McpServer(
         },
         Tool(
             name = "show_flow",
-            description = "Draw the project's Action classes as a flow diagram: writes a self-contained HTML viewer (no network) with the graph embedded to <project>/build/visual-ide/flow.html and returns its path, for the user to open in a browser. T-functions (where the program waits on the UI or the outside world) are marked.",
+            description = "Draw the project's Action classes as a flow diagram for the user to review: each step with what goes in and comes out, and the T-functions (where the program waits on the UI or the outside world) marked. In hosts that support MCP Apps the diagram appears in the conversation; it is also written as a self-contained HTML file (no network) to <project>/build/visual-ide/flow.html, whose path is returned for hosts that don't.",
             properties = props(pathProperty),
+            uiResource = FLOW_VIEW_URI,
         ) { arguments ->
             withProject(arguments) { root, project ->
                 val graph = flowGraphOf(root, project)
@@ -248,6 +289,8 @@ class McpServer(
                 toolResult(
                     "Wrote ${file.path} (${graph.definitions.size} Action ${if (graph.definitions.size == 1) "class" else "classes"}: ${graph.definitions.joinToString { it.name }}). Open it in a browser: file://${file.path}",
                     isError = false,
+                    // What the MCP App draws: the viewer reads the graph from structuredContent.
+                    structured = json.parseToJsonElement(GraphJson.write(graph)).jsonObject,
                 )
             }
         },
@@ -304,6 +347,11 @@ class McpServer(
     companion object {
         val SUPPORTED_PROTOCOLS = listOf("2025-06-18", "2025-03-26", "2024-11-05")
 
+        /** MCP Apps (the `io.modelcontextprotocol/ui` extension): the viewer as an in-chat view. */
+        const val MCP_APPS_EXTENSION = "io.modelcontextprotocol/ui"
+        const val MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+        const val FLOW_VIEW_URI = "ui://visual-ide/flow"
+
         private val INSTRUCTIONS = """
             Visual IDE reads functions-based Kotlin (com.genovich.components Action classes) as flow diagrams.
             After editing an Action class run `check`; `parse` shows how the engine reads a class; `generate`
@@ -332,8 +380,11 @@ class McpServer(
 object Viewer {
     private const val SLOT = """<script type="application/json" id="visual-ide-graph"></script>"""
 
+    /** The page as shipped, with an empty slot: what the MCP App serves; the graph arrives as the tool result. */
+    fun page(): String = checkNotNull(Viewer::class.java.getResource("/visual-ide-viewer.html")) { "viewer not bundled" }.readText()
+
     fun embed(graph: FlowGraph): String {
-        val viewer = checkNotNull(Viewer::class.java.getResource("/visual-ide-viewer.html")) { "viewer not bundled" }.readText()
+        val viewer = page()
         check(SLOT in viewer) { "viewer has no empty graph slot" }
         // Escaping `<` keeps a `</script>` inside the code strings from closing the element early.
         val json = GraphJson.write(graph).replace("<", "\\u003c")
