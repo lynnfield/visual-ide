@@ -1,7 +1,7 @@
 {
   "name": "visual-ide",
   "displayName": "Visual IDE",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Functions-based Kotlin with a reviewable flow: a skill that teaches the shape, a hook that checks every .kt edit with the headless diagram engine, and an MCP server (check, parse, palette, generate, graph, show_flow).",
   "author": {
     "name": "Vladimir Genovich",

@@ -10,12 +10,12 @@ gives Claude the engine's view of the code. The flow view is the standalone view
 | Piece | Where | What it is |
 |---|---|---|
 | Marketplace | `.claude-plugin/marketplace.json` | The repo is its own plugin marketplace (`visual-ide`), with one plugin from `./claude-plugin`. |
-| Plugin manifest | `claude-plugin/.claude-plugin/plugin.json` | `visual-ide` 0.1.0, declaring the hosts the launcher downloads from. |
+| Plugin manifest | `claude-plugin/.claude-plugin/plugin.json` | `visual-ide` 0.1.1, declaring the hosts the launcher downloads from. |
 | Skill `functions-based` | `claude-plugin/skills/functions-based/SKILL.md` | The concept, the files of a feature, the grammar of `invoke` (nine rules, GuessGame as the worked example), T-functions, the workflow, and this version's limits. |
 | Edit hook | `claude-plugin/hooks/hooks.json`, `scripts/check-edit` | `PostToolUse` on `Write\|Edit\|MultiEdit`. For a `.kt` file in a Gradle project that mentions `com.genovich.components`, runs `visual-ide-engine check --focus <file> <root>`. Problems go back to Claude (exit 2 + stderr); success is silent; an engine failure is shown to the user and never blocks. |
-| Prefetch | `scripts/prefetch` (`SessionStart`) | Starts the engine download in the background on first use, so the first check doesn't wait on it. |
+| Prefetch | `scripts/prefetch` (`SessionStart`) | Starts the engine download in the background on first use, so the first check doesn't wait on it. Checks for Java 21+ and, without one, puts the launcher's message into Claude's context (a broken MCP server only shows "Failed to connect"). |
 | MCP server | `claude-plugin/.mcp.json` → `scripts/engine mcp` | `McpServer` in `engine-standalone`: JSON-RPC over stdio, tools only. |
-| Launcher | `scripts/engine` | Finds the engine: `$VISUAL_IDE_ENGINE_HOME`, else a built `engine-standalone/` in the checkout the plugin sits in, else the release pinned in `scripts/engine-version`, downloaded once into `${CLAUDE_PLUGIN_DATA}` (sha256-checked when the release has a `.sha256`). A lock directory keeps the hook, the server and the prefetch from downloading twice. |
+| Launcher | `scripts/engine` | Finds the engine: `$VISUAL_IDE_ENGINE_HOME`, else a built `engine-standalone/` in the checkout the plugin sits in, else the release pinned in `scripts/engine-version`, downloaded once into `${CLAUDE_PLUGIN_DATA}` (sha256-checked when the release has a `.sha256`). A lock directory keeps the hook, the server and the prefetch from downloading twice. Looks for a Java 21+ on every run (see "Follow-ups from the acceptance run"). |
 | Release workflow | `.github/workflows/engine-release.yml` | On a tag `engine-v<version>`: checks the three version strings agree, tests, and publishes `visual-ide-engine-<version>.tar.gz` and its `.sha256` as release assets. |
 
 ### MCP tools
@@ -79,9 +79,40 @@ problems), `--version`, plus M2's report and `--graph`.
 - `claude plugin validate --strict` passes for the plugin and the marketplace (CI runs both).
 - `./gradlew :engine:test :plugin:test` (26 plugin tests): still green with the UAST adapter change.
 
-Not done here: Claude Code with the plugin installed writing a GuessGame feature end to end (M3's
-acceptance check). The container has no signed-in Claude Code; it needs a machine that has one,
-after the first `engine-v0.1.0` release is published.
+M3's acceptance check (Claude Code with the plugin installed writing a GuessGame feature end to
+end) ran on 2026-12-17 against the `engine-v0.1.0` release and passed; its three problems are fixed
+below.
+
+## Follow-ups from the acceptance run (engine and plugin 0.1.1)
+
+1. **Java 21+ is found, or the failure says why, every time.** The engine needs Java 21; a machine's
+   default `java` may be older (19 on the acceptance Mac), and then the MCP server only showed
+   "Failed to connect" and the hook failed, with the one warning printed during the download.
+   `scripts/engine` now looks for a JDK 21+ on every run: `$VISUAL_IDE_JAVA_HOME`, `$JAVA_HOME`,
+   `java` on PATH, `/usr/libexec/java_home -v 21+`, Gradle's provisioned JDKs (`~/.gradle/jdks`),
+   then Homebrew, SDKMAN, `~/.jdks`, `/Library/Java`, `/usr/lib/jvm` and Android Studio's or
+   IntelliJ's bundled runtime. A JDK's version is read from its `release` file, so no JVM starts
+   unless `java` on PATH has to be asked. When the JDK it picks isn't `$JAVA_HOME`, it sets
+   `JAVA_HOME` for the engine and passes the user's own as `VISUAL_IDE_PROJECT_JAVA_HOME`;
+   `GradleClasspath` restores it for the project's Gradle, so an older Gradle that can't run on 21
+   keeps working (the second engine change, after item 3). With no JDK 21+ the launcher prints what it found
+   and what to install, and exits 4, on every call; `check-edit` shows that message, and `prefetch`
+   puts it into Claude's context at session start. `scripts/engine java` prints the JDK it would use.
+2. **The skill shows how a test answers a T-function**: `UiState` is `input` plus
+   `action: (Out) -> Unit`, and a scripted player collects each `<port>Flow` and calls `action`
+   (GuessGame's `askGuess`/`showResult` as the example). The same test is in the demo,
+   `GuessGameScriptedPlayerTest`, so CI keeps the example compiling and passing.
+3. **The companion files come out formatted.** `generateAssembly` and `generateUiStateFlow` were
+   `trimIndent()`ed templates with multi-line interpolations, which left them unindented (the IDE
+   plugin reformatted them; the headless engine writes them as they are). They are built line by
+   line now; the demo's two files are regenerated, and `GuessGameHeadlessTest` compares them byte
+   for byte. The class file itself (`generate`, which the MCP tool shows but never writes) is
+   unchanged: its body indentation is part of the `@Diagram` checksum, so reformatting it would
+   mark every generated class as drifted.
+
+Releasing: the engine changed, so the version is 0.1.1 in `engine-standalone/build.gradle.kts`,
+`scripts/engine-version` and `plugin.json`, and tag `engine-v0.1.1` has to be pushed after merge
+(until it is, a plugin installed from `main` can't download its engine).
 
 ## Limitations, feeding M4
 
