@@ -9,7 +9,7 @@
     {
       "name": "visual-ide",
       "source": "./claude-plugin",
-      "description": "Teaches Claude the functions-based shape (Action classes, T-functions), checks every Kotlin edit against it with the headless diagram engine, and draws the flow.",
+      "description": "Teaches Claude the functions-based shape (Action classes, T-functions), checks every Kotlin edit against it with the headless diagram engine, draws the flow, and reviews changes as flow diffs.",
       "category": "development",
       "tags": ["kotlin", "architecture", "diagrams"]
     }
