@@ -108,6 +108,49 @@ class McpServerTest {
     }
 
     @Test
+    fun `show_flow is an MCP App, linking the viewer resource and returning the graph`() {
+        val project = demoCopy()
+        val responses = serve(
+            project,
+            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}""",
+            """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""",
+            """{"jsonrpc":"2.0","id":3,"method":"resources/list"}""",
+            """{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"ui://visual-ide/flow"}}""",
+            call(5, "show_flow"),
+            """{"jsonrpc":"2.0","id":6,"method":"resources/read","params":{"uri":"ui://visual-ide/nope"}}""",
+        )
+        val capabilities = responses[0]["result"]!!.jsonObject["capabilities"]!!.jsonObject
+        assertThat(capabilities).containsKey("resources")
+
+        val showFlow = responses[1]["result"]!!.jsonObject["tools"]!!.jsonArray.map { it.jsonObject }
+            .single { it["name"]!!.jsonPrimitive.content == "show_flow" }
+        val meta = showFlow["_meta"]!!.jsonObject
+        assertThat(meta["ui"]!!.jsonObject["resourceUri"]!!.jsonPrimitive.content).isEqualTo("ui://visual-ide/flow")
+        assertThat(meta["ui/resourceUri"]!!.jsonPrimitive.content).isEqualTo("ui://visual-ide/flow")
+
+        val listed = responses[2]["result"]!!.jsonObject["resources"]!!.jsonArray.single().jsonObject
+        assertThat(listed["uri"]!!.jsonPrimitive.content).isEqualTo("ui://visual-ide/flow")
+        assertThat(listed["mimeType"]!!.jsonPrimitive.content).isEqualTo("text/html;profile=mcp-app")
+
+        val page = responses[3]["result"]!!.jsonObject["contents"]!!.jsonArray.single().jsonObject
+        assertThat(page["mimeType"]!!.jsonPrimitive.content).isEqualTo("text/html;profile=mcp-app")
+        assertThat(page["text"]!!.jsonPrimitive.content)
+            .contains("ui/initialize")
+            .contains("""<script type="application/json" id="visual-ide-graph"></script>""")
+
+        val result = responses[4]["result"]!!.jsonObject
+        assertThat(responses[4].isError()).isFalse()
+        val graph = result["structuredContent"]!!.jsonObject
+        assertThat(graph["format"]!!.jsonPrimitive.content).isEqualTo("visual-ide.graph")
+        val guessGame = graph["definitions"]!!.jsonArray.single().jsonObject
+        assertThat(guessGame["name"]!!.jsonPrimitive.content).isEqualTo("GuessGame")
+        assertThat(guessGame["inputType"]!!.jsonPrimitive.content).isEqualTo("kotlin.Int")
+        assertThat(responses[4].text()).startsWith("Wrote ")
+
+        assertThat(responses[5]["error"]!!.jsonObject["code"]!!.jsonPrimitive.content).isEqualTo("-32002")
+    }
+
+    @Test
     fun `a tool failure is a tool error, not a dead server`() {
         val project = demoCopy()
         val responses = serve(project, call(1, "generate", """{"class":"Nope"}"""), call(2, "check"))

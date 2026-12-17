@@ -167,7 +167,8 @@ To check the order of screens rather than each port alone, collect `ui.screen` i
 4. Call `generate` with `class` and `t_functions` and `write: true` to write `<Name>Assembly.kt` and
    `<Name>UiStateFlow.kt` next to the class. It never rewrites the class file.
 5. Build and run the project's tests (`./gradlew test`, or the project's own command).
-6. Call `show_flow` and give the user the HTML file it wrote, so they can review the flow.
+6. Call `show_flow` so the user can review the flow. Where the host shows MCP Apps the diagram
+   appears in the conversation; otherwise give the user the HTML file it wrote.
 
 ## Limits of this version
 

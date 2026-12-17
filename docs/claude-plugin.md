@@ -27,7 +27,7 @@ gives Claude the engine's view of the code. The flow view is the standalone view
 | `palette` | The node kinds the classpath offers (`whileActive`, `updateLoopUntil` with its again/exit constructors). |
 | `generate` | The canonical class, `<Name>Assembly.kt` and `<Name>UiStateFlow.kt`; `t_functions` overrides which ports are T-functions; `write: true` writes the two companion files next to the class, never the class itself. |
 | `graph` | `visual-ide.graph` v1 JSON (`docs/graph-json.md`). |
-| `show_flow` | Writes `<project>/build/visual-ide/flow.html` (the viewer, bundled into the engine as a resource, with the graph embedded) and returns its path. |
+| `show_flow` | An MCP App (M4): its descriptor links `ui://visual-ide/flow` (`_meta.ui.resourceUri`, plus the older `_meta["ui/resourceUri"]`), and its result carries the graph as `structuredContent`, which the viewer draws in the conversation. It also writes `<project>/build/visual-ide/flow.html` (the viewer with the graph embedded) and returns its path, for hosts without MCP Apps. |
 
 Every call opens a fresh analysis session, so the server always sees the files as they are: this
 closes M2's "session freshness" gap without modification tracking. The slow part, reading the
@@ -124,5 +124,6 @@ Releasing: the engine changed, so the version is 0.1.1 in `engine-standalone/bui
 - **One JVM per edit.** The hook starts the engine per check (about 3.5 s). The MCP server is long
   lived; the hook could ask it instead once there's a way to reach it from a hook.
 - **bash only.** The launcher and hook are bash scripts: macOS and Linux, not Windows without Git Bash or WSL.
-- **No flow inside the chat yet.** `show_flow` writes a file; M4 serves the viewer as an MCP App.
+- ~~**No flow inside the chat yet.**~~ M4: `show_flow` is an MCP App; the server serves the viewer
+  as `ui://visual-ide/flow` (`resources/list`, `resources/read`, `text/html;profile=mcp-app`).
 - **No icon.** `claude plugin validate` warns that the plugin directory listing wants one.
