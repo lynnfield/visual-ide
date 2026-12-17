@@ -115,6 +115,21 @@ Releasing: the engine changed, so the version is 0.1.1 in `engine-standalone/bui
 `scripts/engine-version` and `plugin.json`, and tag `engine-v0.1.1` has to be pushed after merge
 (until it is, a plugin installed from `main` can't download its engine).
 
+## M4 review mode
+
+- Real port types (`docs/port-types.md`), `show_flow` as an MCP App (`ui://visual-ide/flow`), and
+  `flow_diff` (`docs/flow-diff.md`).
+- **`review-flow` skill** (`skills/review-flow/SKILL.md`): check, `flow_diff` against the right base
+  (`HEAD` for uncommitted work, the base branch for a pull request), `show_flow`, then a fixed set of
+  questions about T-function boundaries, ports and types, step order, branch arms, loop exits,
+  removed steps and companion files; the report leads with what the flow does differently in plain
+  words.
+- **`flow-reviewer` agent** (`agents/flow-reviewer.md`): the same review from a fresh context, read
+  only, returning the report. No `tools` list, so it inherits the session's tools including the
+  plugin's MCP server.
+- Not exercised by a live Claude session yet (the cloud environment has no signed-in Claude Code);
+  `claude plugin validate --strict` passes.
+
 ## Limitations, feeding M4
 
 - ~~**Structural types.**~~ Done in M4's first step (`docs/port-types.md`): the class's own types
