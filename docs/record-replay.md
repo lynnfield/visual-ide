@@ -13,8 +13,8 @@ Built as stacked steps:
    the project's tests, which write journals; no runtime library.
 3. **Run view**: `trace_run` is an MCP App too: the flow with the run on it (how often each step
    ran, what never ran, the divergence), and `build/visual-ide/run.html`.
-4. **Replay**: a generated test answers T-functions from a journal and asserts what they were shown;
-   the `replay` skill; the planted-bug demo.
+4. **Replay**: `replay` writes a test that plays a journal back through the real code and fails
+   at the first call that differs; the `replay` skill; the planted-bug demo. Engine 0.2.0.
 
 ## The idea: record port calls, derive the path
 
@@ -141,6 +141,36 @@ the step it stopped at in dashed blue, and lists the calls in the side panel, ea
 box. The planted bug above draws as: `askGuess` ran once, `compare` outlined red with the reason,
 everything after it faded.
 
+## Replay (step 4)
+
+The MCP tool **`replay`** (`journal`, optional `name`, `test_dir`) writes
+`<Name><Run>ReplayTest.kt` (run name from the file: `win.journal.json` → `GuessGameWinReplayTest`)
+and refreshes `RunJournal.kt`, whose second class, `RunReplay`, plays a journal back:
+
+- `replay.port("x")` is an `Action` that expects the recording's next call to be to `x`, with the
+  same input text, and answers with the recorded output, rebuilt from the value's `kotlin` field;
+  a value the recorder couldn't write becomes a `TODO("rebuild …")` the tool lists.
+- `replay.check { <Name>Assembly(x = replay.port("x"), …)(input) }` runs the real class and then
+  checks that every recorded call was made and the result's text matches. A call recorded without
+  a result (the run stopped there) ends the replay as a pass, the way `trace_run` reads Stopped.
+- A mismatch fails with `Replay of specimen.GuessGame: call #1: `compare` gets (50, 42), the
+  recording has (42, 50)`: the same call and wording `trace_run` reports from the graph, found here
+  by running the code.
+
+Every port answers from the recording, the logic ports too, so the generated test needs nothing
+but the class and its assembly, and checks the flow alone. The tool also traces the journal and says
+up front whether the test will pass against the code as it is now.
+
+**The planted-bug demo** (the talk's arc): record the win, `replay` it into
+`GuessGameWinReplayTest` (in the demo, green in CI), plant `step1.to(state)` in `GuessGame`, and the
+test fails with the line above; `trace_run` draws the same divergence at `0.0.2` with everything
+after it faded. Revert the plant and both are green again. Checked by hand on a copy of the demo,
+and by `McpServerTest` (the tool's verdict before and after the plant).
+
+The `replay` skill (`claude-plugin/skills/replay/`) gives the agent the order: `check`, `record`,
+a test that records the run (scripted player, journal written in a `finally`), `trace_run`,
+`replay`, then fix and prove, and what each divergence message means.
+
 ## Limits
 
 - Input checks compare `toString()` texts, and only where the walk can compute the input (a port's
@@ -150,5 +180,9 @@ everything after it faded.
   divergence with a reason, not a guess. Every `when` GuessGame-shaped code writes switches on a port
   result.
 - A loop that goes round 1000 times without calling a port is reported, not walked forever.
+- A recording of a buggy run records the bug: its replay pins the buggy behaviour down, and only
+  turns into the fix's test once it is re-recorded after the fix or its expected calls are edited
+  (the skill says so).
+- Replay answers every port, so it checks the flow, not the ports' own implementations.
 - The engine's model passes the previous step to a port call whatever argument the code writes
   (`docs/claude-plugin.md`); the hook flags code where they differ, and so would the trace.

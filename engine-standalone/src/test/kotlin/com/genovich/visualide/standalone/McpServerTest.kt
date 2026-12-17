@@ -75,7 +75,7 @@ class McpServerTest {
         assertThat(responses.map { it["id"]!!.jsonPrimitive.content }).containsExactly("1", "2", "3", "4", "5", "6")
         assertThat(responses[0]["result"]!!.jsonObject["protocolVersion"]!!.jsonPrimitive.content).isEqualTo("2025-06-18")
         assertThat(responses[1]["result"]!!.jsonObject["tools"]!!.jsonArray.map { it.jsonObject["name"]!!.jsonPrimitive.content })
-            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow", "flow_diff", "record", "trace_run")
+            .containsExactly("check", "parse", "palette", "generate", "graph", "show_flow", "flow_diff", "record", "trace_run", "replay")
         assertThat(responses[2].text()).startsWith("OK: 1 Action class in 4 functions-based files")
         assertThat(responses[2]["result"]!!.jsonObject["structuredContent"]!!.jsonObject["ok"]!!.jsonPrimitive.boolean).isTrue()
         assertThat(responses[3].text())
@@ -251,6 +251,27 @@ class McpServerTest {
         game.writeText(game.readText().replace("val step2 = state.to(step1)", "val step2 = step1.to(state)"))
         val (changed) = serve(project, call(3, "trace_run", """{"journal":"journals/win.journal.json"}"""))
         assertThat(changed.text()).contains("DIVERGED at 0.0.2 (recorded call #1): `compare` gets (50, 42) here, the recording has (42, 50)")
+    }
+
+    @Test
+    fun `replay writes the demo's replay test byte for byte, and says when the code no longer makes the run`() {
+        val project = demoCopy()
+        val testDir = File(project, "src/test/kotlin/specimen")
+        val expected = listOf("RunJournal.kt", "GuessGameWinReplayTest.kt").associateWith { File(testDir, it).readText() }
+        expected.keys.forEach { File(testDir, it).delete() }
+
+        val (response) = serve(project, call(1, "replay", """{"journal":"journals/win.journal.json"}"""))
+
+        assertThat(response.isError()).isFalse()
+        assertThat(response.text()).contains("the code still makes this run")
+        expected.forEach { (file, text) -> assertThat(File(testDir, file).readText()).isEqualTo(text) }
+
+        val game = File(project, "src/main/kotlin/specimen/GuessGame.kt")
+        game.writeText(game.readText().replace("val step2 = state.to(step1)", "val step2 = step1.to(state)"))
+        val (broken) = serve(project, call(2, "replay", """{"journal":"journals/win.journal.json","name":"before fix"}"""))
+        assertThat(broken.text())
+            .contains("src/test/kotlin/specimen/GuessGameBeforeFixReplayTest.kt")
+            .contains("the test will FAIL. DIVERGED at 0.0.2 (recorded call #1): `compare` gets (50, 42) here, the recording has (42, 50)")
     }
 
     @Test
