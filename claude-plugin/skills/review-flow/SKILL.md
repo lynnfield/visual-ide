@@ -23,6 +23,10 @@ flow; this skill is how to read it.
    class when the diff alone doesn't say enough.
 5. **Report** (format below).
 
+The tools take the project directory as `path` (leave it out for the session's project). For git,
+run plain single commands (`git diff origin/main`, `git log --oneline -5`), not `cd … && git …`
+chains: in a session that pre-approves read-only commands, a compound command needs approval.
+
 ## Questions to ask of a changed flow
 
 - **T-functions** (ports with `[T-function]`): every added, removed or changed one is a change in

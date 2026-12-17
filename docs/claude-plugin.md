@@ -127,8 +127,11 @@ Releasing: the engine changed, so the version is 0.1.1 in `engine-standalone/bui
 - **`flow-reviewer` agent** (`agents/flow-reviewer.md`): the same review from a fresh context, read
   only, returning the report. No `tools` list, so it inherits the session's tools including the
   plugin's MCP server.
-- Not exercised by a live Claude session yet (the cloud environment has no signed-in Claude Code);
-  `claude plugin validate --strict` passes.
+- Run live on the Mac (Claude Code 2.1.288, `--plugin-dir`, 2026-12-17): the plugin's MCP server
+  connected, `flow-reviewer` loaded the `review-flow` skill, called `check` and `flow_diff` against
+  `origin/main`, edited nothing, and returned a correct report on #23's change. In `-p` mode MCP
+  tools need `--allowedTools` (README, "Non-interactive runs"); without it the agent fell back to
+  `git diff`. The terminal shows no MCP App UI: `show_flow` answers with the file link there.
 
 ## Limitations, feeding M4
 
