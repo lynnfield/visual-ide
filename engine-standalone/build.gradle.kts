@@ -14,7 +14,7 @@ plugins {
 // The engine release the Claude plugin downloads (claude-plugin/scripts/engine-version): bump both
 // together (and plugin.json); merging to main publishes release `engine-v<version>`
 // (.github/workflows/engine-release.yml).
-version = "0.2.0"
+version = "0.3.0"
 
 kotlin {
     jvmToolchain(21)
@@ -45,6 +45,8 @@ dependencies {
     componentsLibrary("com.genovich.components:update-loop-jvm:$componentsVersion")
     componentsLibrary("com.genovich.components:one-of-jvm:$componentsVersion")
     componentsLibrary("com.genovich.components:while-active-jvm:$componentsVersion")
+    // Not used by GuessGame: the palette test reads the real `parallel` (a race, M6).
+    componentsLibrary("com.genovich.components:parallel-jvm:$componentsVersion")
     componentsLibrary("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0")
     componentsLibrary("org.jetbrains.kotlin:kotlin-stdlib:2.2.21")
 

@@ -134,3 +134,17 @@ data class WhenCase(
 /** The trailing return expression of a [WhenCase] whose body is exactly one statement. */
 val WhenCase.singleReturnExpression: Expr?
     get() = (statements.singleOrNull() as? ExprStmt)?.expr
+
+/**
+ * Port calls (`port(x)`, an `invoke` on a receiver) anywhere inside this expression's call
+ * arguments, receivers and selectors, not inside lambdas. A node that reads one argument as plain
+ * data (a port call's input, a [com.genovich.visualide.actions.Construct]'s value) uses it to refuse
+ * a nested port call it would otherwise drop without a trace: `f(g(x))` must be two steps.
+ */
+val Expr.nestedPortCalls: List<Call>
+    get() = when (this) {
+        is Call -> listOfNotNull(this.takeIf { it.methodName == "invoke" && it.receiver != null }) +
+            receiver?.nestedPortCalls.orEmpty() + arguments.flatMap { it.nestedPortCalls }
+        is QualifiedCall -> receiver.nestedPortCalls + selector.nestedPortCalls
+        else -> emptyList()
+    }

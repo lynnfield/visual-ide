@@ -1,0 +1,85 @@
+# M6: JetNews with Claude as author
+
+M6 checks the approach on a real app: JetNews (Google's Compose sample) rebuilt functions-based in
+[`lynnfield/compose-samples`](https://github.com/lynnfield/compose-samples), branch `functions-based`
+(step 1) and PR #3 (step 2: loading, errors with retry, pull to refresh), with a Decompose twin on
+`decompose` for comparison. That code was written by Claude before this plugin existed, in free
+style, so it shows what agent-written code looks like when nothing checks the shape.
+
+The plan, in order: make the engine read JetNews (this step), turn the plugin on for JetNews and
+bring its flows into the shape with the hook, have Claude write the next JetNews feature with the
+plugin, then write the numbers up here.
+
+## Step 1: the engine reads JetNews
+
+### Baseline (engine 0.2.0)
+
+`visual-ide-engine <JetNews>` in a cloud container with the Android SDK from `dl.google.com`
+(`platforms;android-35`, `build-tools;35.0.0`, `sdk.dir` in `local.properties`):
+
+- **Classpath: no work needed.** All 45 files, 0 compiler errors, 57 s cold. The app module's
+  variants, AARs, the Compose compiler plugin and generated `R` all resolve through the existing
+  init script. The spike's main Android risk (`docs/spike-headless-parse.md`) is retired for
+  single-module apps; multi-module and KSP are still untested.
+- **Parse coverage: 1 of 18 `Action` classes** (`LoadAndShow`, and that one was wrong, see below).
+
+| Why it failed | Classes |
+|---|---|
+| A leaf: no `Action` ports, plain Kotlin over a store or repository | 9 (10 with `SharePost`) |
+| `parallel(input, { … }, { … })`, a race | `JetNews`, `ArticleFeature`, inside `ShowHome` and `ShowArticle` |
+| `updateLoop(initial) { … }`, a loop that never returns | `ShowHome`, `ShowArticle`, `ShowInterests` |
+| Grammar: block bodies, `if`, operators, `when` without a bound subject, nested calls | `Refresh`, `ShowHome`, `LoadInterests`, `ShowInterests` |
+
+### What changed
+
+- **Leaves.** A class extending `Action` with no `Action` ports is a port's implementation, not a
+  flow (`GetFavorites`: `store.favorites.value`). `StandaloneProject.Definition.leaf` marks it, its
+  body isn't parsed, `check` doesn't report it, `parse` lists it as a leaf, and the graph JSON
+  carries `"leaf": true` (the viewer shows a grey "leaf" badge instead of a red "error").
+- **`Race`** (`actions/Race.kt`), D13's parallel operator as a race, inferred from the signature
+  shape `fun <I, O> f(input: I, b1: (I) -> O, b2: (I) -> O, vararg more: (I) -> O): O`. It is the
+  first library node that isn't `inline` (a race launches coroutines), so palette discovery now also
+  looks at functions with three or more parameters, and `FunctionSignature.Parameter` has
+  `isVararg`. Branch lambdas may name their parameter (`{ postId -> content(postId) }`) or use `it`;
+  generation writes `it`. Its type is the first branch type that isn't `Nothing`.
+- **`EndlessLoop`** (`actions/EndlessLoop.kt`), the never-returning sibling of `StateLoop`,
+  inferred from `inline fun <S> f(initial: S, step: (S) -> S): Nothing` (the real `updateLoop`).
+  The step is `{ state -> … }` as generated; a step that ignores its state may leave the parameter
+  out, as JetNews does (`updateLoop(Unit) { … }`).
+- **Three silent losses are now errors.** Reading JetNews showed the engine dropping code without a
+  trace, so the flow a reviewer sees could miss a port call the app makes:
+  - a port call inside another call's argument: `selectTopic(showInterests(…))` read as
+    `selectTopic` alone. `Action` and `Construct` now refuse an argument that calls a port
+    (`Expr.nestedPortCalls`), with the fix in the message;
+  - `LoadAndShow`'s `OneOf.First(show(loaded.first))` read as a bare `Construct`, dropping `show`
+    (the same rule), so the one class that "parsed" in the baseline was wrong;
+  - a block-bodied `invoke` kept only its `return` expression, dropping the statements before it
+    (`Refresh`'s `waitForRefresh(Unit)`). The standalone adapter now hands the whole block on, no
+    parser accepts it, and `check` says to write `invoke` as one expression.
+- The viewer draws `Race` as a frame with its branches side by side ("first to finish wins") and
+  `EndlessLoop` like `StateLoop` with an "again" loop-back. `RunTrace` walks an endless loop; it
+  stops at a race with "can't trace a race yet" (branches' calls interleave in the journal).
+
+### After
+
+Coverage: **10 leaves, 2 of 8 flows parse** (`JetNews`, `ArticleFeature`), and every one of the
+other 6 now fails loudly with a pointed `check` message (17 in all), for example:
+
+```
+ShowInterests.kt:25:13: shape: ShowInterests.invoke doesn't match the functions-based shape at
+  `selectTopic(showInterests(InterestsState(input, getSelectedTopics(Unit))))`: no node parser accepts it.
+Refresh.kt:26:52: shape: write `invoke` as one expression, `= run { val step1 = ...; ...; stepN }`:
+  the model would drop every statement before the `return`.
+ShowHome.kt:51:13: shape: bind the subject: `when (val branch = next) {`.
+```
+
+Those six are language grammar (named steps, `when (val branch = …)`, no `if`), which the skill
+already asks for, not library shapes; step 2 brings them into the shape with the hook running.
+
+### Known limits found on the way
+
+- A race branch's port is typed with the race's input even when the code passes something else
+  (`ArticleFeature`'s `{ close(Unit) }` shows `close: String → Unit`): the model reads a branch's
+  port call input as the race's input, as it does for every port call.
+- Android's `androidx.compose.runtime.remember` has the scope-call shape and shows up in the palette.
+- The IntelliJ plugin's UAST adapter still keeps only the `return` of a block body; it is frozen.

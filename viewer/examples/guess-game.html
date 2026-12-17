@@ -80,6 +80,7 @@
   .badge { display: inline-block; font: 600 10px var(--sans); padding: 1px 5px; border-radius: 4px; margin-left: 6px;
     background: var(--effect); color: #fff; vertical-align: 1px; }
   .badge.warn { background: #b3261e; }
+  .badge.leaf { background: #6b6b6b; }
   pre { font: 11px/1.45 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; overflow: auto; max-height: 340px; margin: 6px 0 0; white-space: pre; }
   .error { color: #b3261e; white-space: pre-wrap; font-family: var(--mono); font-size: 11px; }
   a.link { color: var(--accent); cursor: pointer; text-decoration: underline; }
@@ -180,7 +181,7 @@
 </div>
 
 <!-- A host that serves this page with a graph replaces this element's content (docs/viewer.md). -->
-<script type="application/json" id="visual-ide-graph">{"format":"visual-ide.graph","version":1,"definitions":[{"name":"GuessGame","file":"src/main/kotlin/specimen/GuessGame.kt","drifted":false,"error":null,"typeParameters":[],"inputType":"kotlin.Int","outputType":"kotlin.Unit","ports":[{"name":"askGuess","inputType":"kotlin.Int","outputType":"kotlin.Int","tFunction":true,"default":"Show"},{"name":"compare","inputType":"kotlin.Pair\u003ckotlin.Int, kotlin.Int>","outputType":"specimen.Comparison","tFunction":false,"default":null},{"name":"showResult","inputType":"specimen.Comparison","outputType":"kotlin.Unit","tFunction":true,"default":"Show"}],"root":"0","nodes":[{"id":"0","kind":"StateLoop","label":"updateLoopUntil","parent":null,"slot":"body","children":["0.0"],"attrs":{"fqName":"com.genovich.components.updateLoopUntil","again":"com.genovich.components.OneOf.First","exit":"com.genovich.components.OneOf.Second","binds":"state","inputType":"kotlin.Int","outputType":"kotlin.Unit"}},{"id":"0.0","kind":"Passing","label":"sequence","parent":"0","slot":"step","children":["0.0.0","0.0.1","0.0.2","0.0.3"],"attrs":{"inputType":"kotlin.Int","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.0","kind":"Action","label":"askGuess","parent":"0.0","slot":"step 1","children":[],"attrs":{"port":"askGuess","tFunction":"true","inputType":"kotlin.Int","outputType":"kotlin.Int"}},{"id":"0.0.1","kind":"Tuple","label":"pair","parent":"0.0","slot":"step 2","children":["0.0.1.0","0.0.1.1"],"attrs":{"inputType":"kotlin.Int","outputType":"kotlin.Pair\u003ckotlin.Int, kotlin.Int>"}},{"id":"0.0.1.0","kind":"Ref","label":"state","parent":"0.0.1","slot":"first","children":[],"attrs":{"name":"state","source":"0","inputType":"kotlin.Int","outputType":"kotlin.Int"}},{"id":"0.0.1.1","kind":"Ref","label":"step1","parent":"0.0.1","slot":"second","children":[],"attrs":{"name":"step1","source":"0.0.0","inputType":"kotlin.Int","outputType":"kotlin.Int"}},{"id":"0.0.2","kind":"Action","label":"compare","parent":"0.0","slot":"step 3","children":[],"attrs":{"port":"compare","tFunction":"false","inputType":"kotlin.Pair\u003ckotlin.Int, kotlin.Int>","outputType":"specimen.Comparison"}},{"id":"0.0.3","kind":"Branch","label":"when","parent":"0.0","slot":"step 4","children":["0.0.3.0","0.0.3.1","0.0.3.2"],"attrs":{"case0":"specimen.TooLow","case1":"specimen.TooHigh","case2":"specimen.Correct","binds":"branch","inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.3.0","kind":"Passing","label":"sequence","parent":"0.0.3","slot":"case specimen.TooLow","children":["0.0.3.0.0","0.0.3.0.1","0.0.3.0.2"],"attrs":{"inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.3.0.0","kind":"Action","label":"showResult","parent":"0.0.3.0","slot":"step 1","children":[],"attrs":{"port":"showResult","tFunction":"true","inputType":"specimen.Comparison","outputType":"kotlin.Unit"}},{"id":"0.0.3.0.1","kind":"Ref","label":"state","parent":"0.0.3.0","slot":"step 2","children":[],"attrs":{"name":"state","source":"0","inputType":"kotlin.Unit","outputType":"kotlin.Int"}},{"id":"0.0.3.0.2","kind":"Construct","label":"OneOf.First","parent":"0.0.3.0","slot":"step 3","children":[],"attrs":{"fqName":"com.genovich.components.OneOf.First","inputType":"kotlin.Int","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>","role":"again","loop":"0"}},{"id":"0.0.3.1","kind":"Passing","label":"sequence","parent":"0.0.3","slot":"case specimen.TooHigh","children":["0.0.3.1.0","0.0.3.1.1","0.0.3.1.2"],"attrs":{"inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.3.1.0","kind":"Action","label":"showResult","parent":"0.0.3.1","slot":"step 1","children":[],"attrs":{"port":"showResult","tFunction":"true","inputType":"specimen.Comparison","outputType":"kotlin.Unit"}},{"id":"0.0.3.1.1","kind":"Ref","label":"state","parent":"0.0.3.1","slot":"step 2","children":[],"attrs":{"name":"state","source":"0","inputType":"kotlin.Unit","outputType":"kotlin.Int"}},{"id":"0.0.3.1.2","kind":"Construct","label":"OneOf.First","parent":"0.0.3.1","slot":"step 3","children":[],"attrs":{"fqName":"com.genovich.components.OneOf.First","inputType":"kotlin.Int","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>","role":"again","loop":"0"}},{"id":"0.0.3.2","kind":"Passing","label":"sequence","parent":"0.0.3","slot":"case specimen.Correct","children":["0.0.3.2.0","0.0.3.2.1"],"attrs":{"inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.Second\u003ckotlin.Unit>"}},{"id":"0.0.3.2.0","kind":"Action","label":"showResult","parent":"0.0.3.2","slot":"step 1","children":[],"attrs":{"port":"showResult","tFunction":"true","inputType":"specimen.Comparison","outputType":"kotlin.Unit"}},{"id":"0.0.3.2.1","kind":"Construct","label":"OneOf.Second","parent":"0.0.3.2","slot":"step 2","children":[],"attrs":{"fqName":"com.genovich.components.OneOf.Second","inputType":"kotlin.Unit","outputType":"com.genovich.components.OneOf.Second\u003ckotlin.Unit>","role":"exit","loop":"0"}}],"edges":[{"from":"0","to":"0.0.1.0","kind":"value","label":"state"},{"from":"0.0.0","to":"0.0.1.1","kind":"value","label":"step1"},{"from":"0.0.0","to":"0.0.1","kind":"flow","label":null},{"from":"0.0.1","to":"0.0.2","kind":"flow","label":null},{"from":"0","to":"0.0.3.0.1","kind":"value","label":"state"},{"from":"0.0.3.0.0","to":"0.0.3.0.1","kind":"flow","label":null},{"from":"0.0.3.0.1","to":"0.0.3.0.2","kind":"flow","label":null},{"from":"0","to":"0.0.3.1.1","kind":"value","label":"state"},{"from":"0.0.3.1.0","to":"0.0.3.1.1","kind":"flow","label":null},{"from":"0.0.3.1.1","to":"0.0.3.1.2","kind":"flow","label":null},{"from":"0.0.3.2.0","to":"0.0.3.2.1","kind":"flow","label":null},{"from":"0.0.2","to":"0.0.3","kind":"flow","label":null}],"code":{"function":"            @com.genovich.components.Node\n            @com.genovich.components.Diagram(version = 1, checksum = \"sha256:4dadaa7564c26b39974124d391225f1f323f9b391e3678d069217af15188f8ef\")\n            class `GuessGame`(\nval `askGuess`: com.genovich.components.Action\u003ckotlin.Int, kotlin.Int>,\nval `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003ckotlin.Int, kotlin.Int>, specimen.Comparison>,\nval `showResult`: com.genovich.components.Action\u003cspecimen.Comparison, kotlin.Unit>) : com.genovich.components.Action\u003ckotlin.Int, kotlin.Unit>() {\n                override suspend operator fun invoke(input: kotlin.Int): kotlin.Unit =\n                    com.genovich.components.updateLoopUntil(input) { state ->\n    run {\n        val step1 = `askGuess`(state)\n        val step2 = state.to(step1)\n        val step3 = `compare`(step2)\n        val step4 = when (val branch = step3) {\n        is specimen.TooLow -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.TooHigh -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.Correct -> run {\n        val step1 = `showResult`(branch)\n        val step2 = com.genovich.components.OneOf.Second(step1)\n        step2\n    }\n        else -> TODO(\"implement body\")\n    }\n        step4\n    }\n}\n            }","assembly":"fun `GuessGameAssembly`(\n    `uiStateFlow`: `GuessGameUiStateFlow` = `GuessGameUiStateFlow`(),\n    `askGuess`: com.genovich.components.Action\u003ckotlin.Int, kotlin.Int> = com.genovich.components.Show(`uiStateFlow`.`askGuessFlow`),\n    `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003ckotlin.Int, kotlin.Int>, specimen.Comparison>,\n    `showResult`: com.genovich.components.Action\u003cspecimen.Comparison, kotlin.Unit> = com.genovich.components.Show(`uiStateFlow`.`showResultFlow`),\n): `GuessGame` =\n    `GuessGame`(\n        `askGuess` = `askGuess`,\n        `compare` = `compare`,\n        `showResult` = `showResult`,\n    )","uiStateFlow":"class `GuessGameUiStateFlow` {\n    val `askGuessFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003ckotlin.Int, kotlin.Int>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    val `showResultFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003cspecimen.Comparison, kotlin.Unit>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    sealed interface Screen {\n        data class `AskGuess`(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003ckotlin.Int, kotlin.Int>>) : Screen\n        data class `ShowResult`(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003cspecimen.Comparison, kotlin.Unit>>) : Screen\n    }\n\n    val screen: kotlinx.coroutines.flow.StateFlow\u003cScreen?> =\n        com.genovich.components.combine(\n            com.genovich.components.emitSelfWhenHaveValue(`askGuessFlow`) { Screen.`AskGuess`(it) },\n            com.genovich.components.emitSelfWhenHaveValue(`showResultFlow`) { Screen.`ShowResult`(it) }\n        ) { cases -> cases.firstOrNull { it != null } }\n}"}}],"palette":{"scopes":["com.genovich.components.whileActive"],"loops":["com.genovich.components.updateLoopUntil"]}}</script>
+<script type="application/json" id="visual-ide-graph">{"format":"visual-ide.graph","version":1,"definitions":[{"name":"GuessGame","file":"src/main/kotlin/specimen/GuessGame.kt","drifted":false,"error":null,"typeParameters":[],"inputType":"kotlin.Int","outputType":"kotlin.Unit","ports":[{"name":"askGuess","inputType":"kotlin.Int","outputType":"kotlin.Int","tFunction":true,"default":"Show"},{"name":"compare","inputType":"kotlin.Pair\u003ckotlin.Int, kotlin.Int>","outputType":"specimen.Comparison","tFunction":false,"default":null},{"name":"showResult","inputType":"specimen.Comparison","outputType":"kotlin.Unit","tFunction":true,"default":"Show"}],"root":"0","nodes":[{"id":"0","kind":"StateLoop","label":"updateLoopUntil","parent":null,"slot":"body","children":["0.0"],"attrs":{"fqName":"com.genovich.components.updateLoopUntil","again":"com.genovich.components.OneOf.First","exit":"com.genovich.components.OneOf.Second","binds":"state","inputType":"kotlin.Int","outputType":"kotlin.Unit"}},{"id":"0.0","kind":"Passing","label":"sequence","parent":"0","slot":"step","children":["0.0.0","0.0.1","0.0.2","0.0.3"],"attrs":{"inputType":"kotlin.Int","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.0","kind":"Action","label":"askGuess","parent":"0.0","slot":"step 1","children":[],"attrs":{"port":"askGuess","tFunction":"true","inputType":"kotlin.Int","outputType":"kotlin.Int"}},{"id":"0.0.1","kind":"Tuple","label":"pair","parent":"0.0","slot":"step 2","children":["0.0.1.0","0.0.1.1"],"attrs":{"inputType":"kotlin.Int","outputType":"kotlin.Pair\u003ckotlin.Int, kotlin.Int>"}},{"id":"0.0.1.0","kind":"Ref","label":"state","parent":"0.0.1","slot":"first","children":[],"attrs":{"name":"state","source":"0","inputType":"kotlin.Int","outputType":"kotlin.Int"}},{"id":"0.0.1.1","kind":"Ref","label":"step1","parent":"0.0.1","slot":"second","children":[],"attrs":{"name":"step1","source":"0.0.0","inputType":"kotlin.Int","outputType":"kotlin.Int"}},{"id":"0.0.2","kind":"Action","label":"compare","parent":"0.0","slot":"step 3","children":[],"attrs":{"port":"compare","tFunction":"false","inputType":"kotlin.Pair\u003ckotlin.Int, kotlin.Int>","outputType":"specimen.Comparison"}},{"id":"0.0.3","kind":"Branch","label":"when","parent":"0.0","slot":"step 4","children":["0.0.3.0","0.0.3.1","0.0.3.2"],"attrs":{"case0":"specimen.TooLow","case1":"specimen.TooHigh","case2":"specimen.Correct","binds":"branch","inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.3.0","kind":"Passing","label":"sequence","parent":"0.0.3","slot":"case specimen.TooLow","children":["0.0.3.0.0","0.0.3.0.1","0.0.3.0.2"],"attrs":{"inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.3.0.0","kind":"Action","label":"showResult","parent":"0.0.3.0","slot":"step 1","children":[],"attrs":{"port":"showResult","tFunction":"true","inputType":"specimen.Comparison","outputType":"kotlin.Unit"}},{"id":"0.0.3.0.1","kind":"Ref","label":"state","parent":"0.0.3.0","slot":"step 2","children":[],"attrs":{"name":"state","source":"0","inputType":"kotlin.Unit","outputType":"kotlin.Int"}},{"id":"0.0.3.0.2","kind":"Construct","label":"OneOf.First","parent":"0.0.3.0","slot":"step 3","children":[],"attrs":{"fqName":"com.genovich.components.OneOf.First","inputType":"kotlin.Int","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>","role":"again","loop":"0"}},{"id":"0.0.3.1","kind":"Passing","label":"sequence","parent":"0.0.3","slot":"case specimen.TooHigh","children":["0.0.3.1.0","0.0.3.1.1","0.0.3.1.2"],"attrs":{"inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>"}},{"id":"0.0.3.1.0","kind":"Action","label":"showResult","parent":"0.0.3.1","slot":"step 1","children":[],"attrs":{"port":"showResult","tFunction":"true","inputType":"specimen.Comparison","outputType":"kotlin.Unit"}},{"id":"0.0.3.1.1","kind":"Ref","label":"state","parent":"0.0.3.1","slot":"step 2","children":[],"attrs":{"name":"state","source":"0","inputType":"kotlin.Unit","outputType":"kotlin.Int"}},{"id":"0.0.3.1.2","kind":"Construct","label":"OneOf.First","parent":"0.0.3.1","slot":"step 3","children":[],"attrs":{"fqName":"com.genovich.components.OneOf.First","inputType":"kotlin.Int","outputType":"com.genovich.components.OneOf.First\u003ckotlin.Int>","role":"again","loop":"0"}},{"id":"0.0.3.2","kind":"Passing","label":"sequence","parent":"0.0.3","slot":"case specimen.Correct","children":["0.0.3.2.0","0.0.3.2.1"],"attrs":{"inputType":"specimen.Comparison","outputType":"com.genovich.components.OneOf.Second\u003ckotlin.Unit>"}},{"id":"0.0.3.2.0","kind":"Action","label":"showResult","parent":"0.0.3.2","slot":"step 1","children":[],"attrs":{"port":"showResult","tFunction":"true","inputType":"specimen.Comparison","outputType":"kotlin.Unit"}},{"id":"0.0.3.2.1","kind":"Construct","label":"OneOf.Second","parent":"0.0.3.2","slot":"step 2","children":[],"attrs":{"fqName":"com.genovich.components.OneOf.Second","inputType":"kotlin.Unit","outputType":"com.genovich.components.OneOf.Second\u003ckotlin.Unit>","role":"exit","loop":"0"}}],"edges":[{"from":"0","to":"0.0.1.0","kind":"value","label":"state"},{"from":"0.0.0","to":"0.0.1.1","kind":"value","label":"step1"},{"from":"0.0.0","to":"0.0.1","kind":"flow","label":null},{"from":"0.0.1","to":"0.0.2","kind":"flow","label":null},{"from":"0","to":"0.0.3.0.1","kind":"value","label":"state"},{"from":"0.0.3.0.0","to":"0.0.3.0.1","kind":"flow","label":null},{"from":"0.0.3.0.1","to":"0.0.3.0.2","kind":"flow","label":null},{"from":"0","to":"0.0.3.1.1","kind":"value","label":"state"},{"from":"0.0.3.1.0","to":"0.0.3.1.1","kind":"flow","label":null},{"from":"0.0.3.1.1","to":"0.0.3.1.2","kind":"flow","label":null},{"from":"0.0.3.2.0","to":"0.0.3.2.1","kind":"flow","label":null},{"from":"0.0.2","to":"0.0.3","kind":"flow","label":null}],"code":{"function":"            @com.genovich.components.Node\n            @com.genovich.components.Diagram(version = 1, checksum = \"sha256:4dadaa7564c26b39974124d391225f1f323f9b391e3678d069217af15188f8ef\")\n            class `GuessGame`(\nval `askGuess`: com.genovich.components.Action\u003ckotlin.Int, kotlin.Int>,\nval `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003ckotlin.Int, kotlin.Int>, specimen.Comparison>,\nval `showResult`: com.genovich.components.Action\u003cspecimen.Comparison, kotlin.Unit>) : com.genovich.components.Action\u003ckotlin.Int, kotlin.Unit>() {\n                override suspend operator fun invoke(input: kotlin.Int): kotlin.Unit =\n                    com.genovich.components.updateLoopUntil(input) { state ->\n    run {\n        val step1 = `askGuess`(state)\n        val step2 = state.to(step1)\n        val step3 = `compare`(step2)\n        val step4 = when (val branch = step3) {\n        is specimen.TooLow -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.TooHigh -> run {\n        val step1 = `showResult`(branch)\n        val step2 = state\n        val step3 = com.genovich.components.OneOf.First(step2)\n        step3\n    }\n        is specimen.Correct -> run {\n        val step1 = `showResult`(branch)\n        val step2 = com.genovich.components.OneOf.Second(step1)\n        step2\n    }\n        else -> TODO(\"implement body\")\n    }\n        step4\n    }\n}\n            }","assembly":"fun `GuessGameAssembly`(\n    `uiStateFlow`: `GuessGameUiStateFlow` = `GuessGameUiStateFlow`(),\n    `askGuess`: com.genovich.components.Action\u003ckotlin.Int, kotlin.Int> = com.genovich.components.Show(`uiStateFlow`.`askGuessFlow`),\n    `compare`: com.genovich.components.Action\u003ckotlin.Pair\u003ckotlin.Int, kotlin.Int>, specimen.Comparison>,\n    `showResult`: com.genovich.components.Action\u003cspecimen.Comparison, kotlin.Unit> = com.genovich.components.Show(`uiStateFlow`.`showResultFlow`),\n): `GuessGame` =\n    `GuessGame`(\n        `askGuess` = `askGuess`,\n        `compare` = `compare`,\n        `showResult` = `showResult`,\n    )","uiStateFlow":"class `GuessGameUiStateFlow` {\n    val `askGuessFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003ckotlin.Int, kotlin.Int>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    val `showResultFlow`: kotlinx.coroutines.flow.MutableStateFlow\u003ccom.genovich.components.UiState\u003cspecimen.Comparison, kotlin.Unit>?> =\n        kotlinx.coroutines.flow.MutableStateFlow(null)\n\n    sealed interface Screen {\n        data class `AskGuess`(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003ckotlin.Int, kotlin.Int>>) : Screen\n        data class `ShowResult`(val state: kotlinx.coroutines.flow.StateFlow\u003ccom.genovich.components.UiState\u003cspecimen.Comparison, kotlin.Unit>>) : Screen\n    }\n\n    val screen: kotlinx.coroutines.flow.StateFlow\u003cScreen?> =\n        com.genovich.components.combine(\n            com.genovich.components.emitSelfWhenHaveValue(`askGuessFlow`) { Screen.`AskGuess`(it) },\n            com.genovich.components.emitSelfWhenHaveValue(`showResultFlow`) { Screen.`ShowResult`(it) }\n        ) { cases -> cases.firstOrNull { it != null } }\n}"}}],"palette":{"scopes":["com.genovich.components.whileActive"],"loops":["com.genovich.components.updateLoopUntil"],"endlessLoops":["com.genovich.components.updateLoop"],"races":[]}}</script>
 
 <script>
 (() => {
@@ -245,8 +246,8 @@
   const TYPE_LINE = 14;
 
   const kids = (n) => n.children.map((c) => state.nodes.get(c)).filter(Boolean);
-  const isContainer = (n) => ["Passing", "Tuple", "Branch", "StateLoop", "ScopeCall"].includes(n.kind);
-  const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple"); };
+  const isContainer = (n) => ["Passing", "Tuple", "Race", "Branch", "StateLoop", "EndlessLoop", "ScopeCall"].includes(n.kind);
+  const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple" || p.kind === "Race"); };
   const caseName = (slot) => (slot || "").replace(/^case /, "").split(".").pop();
   const LR = () => state.dir === "LR";
   const PILL = 150;  // the `when (branch)` pill
@@ -273,11 +274,12 @@
         return n.size = { w: Math.max(80, ...cs.map((c) => c.w)) + 2 * f,
           h: cs.reduce((a, c) => a + c.h, 0) + GAP * Math.max(0, cs.length - 1) + 2 * f + (f ? 14 : 0) };
       }
-      case "Tuple": {
+      case "Tuple": case "Race": {
         const cs = kids(n).map(measure);
-        if (LR()) return n.size = { w: Math.max(max(cs.map((c) => c.w)), 130) + 2 * PAD,
+        const head = n.kind === "Race" ? textWidth(n.label, "600 11px system-ui") + textWidth("first to finish wins", MONO) + 40 : 0;
+        if (LR()) return n.size = { w: Math.max(max(cs.map((c) => c.w)) + 2 * PAD, 130 + 2 * PAD, head),
           h: sum(cs.map((c) => c.h)) + GAP * Math.max(0, cs.length - 1) + HEAD + PAD };
-        return n.size = { w: cs.reduce((a, c) => a + c.w, 0) + GAP * Math.max(0, cs.length - 1) + 2 * PAD,
+        return n.size = { w: Math.max(cs.reduce((a, c) => a + c.w, 0) + GAP * Math.max(0, cs.length - 1) + 2 * PAD, head),
           h: Math.max(0, ...cs.map((c) => c.h)) + HEAD + PAD };
       }
       case "Branch": {
@@ -288,7 +290,7 @@
         return n.size = { w: Math.max(160, cols.reduce((a, c) => a + c, 0) + GAP * Math.max(0, cs.length - 1)) + 2 * PAD,
           h: 40 + GAP + CASE + Math.max(0, ...cs.map((c) => c.h)) + PAD, cols };
       }
-      case "StateLoop": case "ScopeCall": {
+      case "StateLoop": case "EndlessLoop": case "ScopeCall": {
         const c = kids(n)[0]; const s = c ? measure(c) : { w: 90, h: 32 };
         if (LR()) return n.size = { w: Math.max(s.w + 2 * PAD + 2 * GAP, textWidth(headOf(n), MONO) + 40), h: s.h + HEAD + 8 + GUTTER + PAD / 2 };
         return n.size = { w: Math.max(s.w + 2 * PAD + GUTTER, textWidth(headOf(n), MONO) + 40), h: s.h + HEAD + 8 + PAD };
@@ -315,7 +317,7 @@
         cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
         break;
       }
-      case "Tuple": {
+      case "Tuple": case "Race": {
         if (LR()) {
           let cy = y + HEAD;
           cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
@@ -347,7 +349,7 @@
         });
         break;
       }
-      case "StateLoop": case "ScopeCall":
+      case "StateLoop": case "EndlessLoop": case "ScopeCall":
         if (cs[0] && LR()) place(cs[0], x + (n.size.w - cs[0].size.w) / 2, y + HEAD + 8);
         else if (cs[0]) place(cs[0], x + GUTTER + PAD + (n.size.w - GUTTER - 2 * PAD - cs[0].size.w) / 2, y + HEAD + 8);
         break;
@@ -355,7 +357,7 @@
   }
 
   function headOf(n) {
-    if (n.kind === "StateLoop") return `${n.label}  { state -> }`;
+    if (n.kind === "StateLoop" || n.kind === "EndlessLoop") return `${n.label}  { state -> }`;
     if (n.kind === "ScopeCall") return `${n.label} { }`;
     return n.label;
   }
@@ -391,7 +393,7 @@
       : { w: 140, h: 34, todo: true };
     const placeBody = (x, y) => {
       if (root) { place(root, x, y); draw(root); return; }
-      const todo = { id: "_empty", kind: "Todo", label: def.error ? "does not parse" : "TODO", x, y, size: { w: 140, h: 34 } };
+      const todo = { id: "_empty", kind: "Todo", label: def.leaf ? "leaf" : def.error ? "does not parse" : "TODO", x, y, size: { w: 140, h: 34 } };
       drawLeaf(todo, layers.nodes, "todo");
     };
     if (LR()) {
@@ -483,6 +485,10 @@
         frame(n, "pair", "(first, second)");
         cs.forEach(draw); return;
       }
+      case "Race": {
+        frame(n, n.label, "first to finish wins");
+        cs.forEach(draw); return;
+      }
       case "Branch": {
         const g = frame(n, "");
         const px = n.pill.x, py = n.pill.y, dx = px + PILL / 2, dy = py;
@@ -507,21 +513,21 @@
         });
         return;
       }
-      case "StateLoop": case "ScopeCall": {
+      case "StateLoop": case "EndlessLoop": case "ScopeCall": {
         frame(n, headOf(n));
         const c = cs[0];
         if (c) {
           draw(c);
-          if ((n.kind === "StateLoop" || n.attrs.returns === "Nothing") && LR()) {
+          if ((n.kind === "StateLoop" || n.kind === "EndlessLoop" || n.attrs.returns === "Nothing") && LR()) {
             // The loop-back: from the end of the body, under it, back to its start.
             const bottom = c.y + c.size.h, gy = bottom + GUTTER / 2 + 2;
             arrow(layers.edges, `M${c.x + c.size.w - 10},${bottom + 2} V${gy} H${c.x + 10} V${bottom + 4}`, "loop");
-            text(layers.edges, c.x + c.size.w / 2, gy + 9, n.kind === "StateLoop" ? "again" : "repeat", "loopLabel");
-          } else if (n.kind === "StateLoop" || n.attrs.returns === "Nothing") {
+            text(layers.edges, c.x + c.size.w / 2, gy + 9, n.kind === "StateLoop" || n.kind === "EndlessLoop" ? "again" : "repeat", "loopLabel");
+          } else if (n.kind === "StateLoop" || n.kind === "EndlessLoop" || n.attrs.returns === "Nothing") {
             // The loop-back: from the bottom of the body up to its top, in the left gutter.
             const x = n.x + GUTTER / 2 + 4, top = c.y, bottom = c.y + c.size.h;
             arrow(layers.edges, `M${c.x - 4},${bottom - 8} H${x} V${top + 8} H${c.x - 4}`, "loop");
-            const t = text(layers.edges, x - 8, (top + bottom) / 2, n.kind === "StateLoop" ? "again" : "repeat", "loopLabel");
+            const t = text(layers.edges, x - 8, (top + bottom) / 2, n.kind === "StateLoop" || n.kind === "EndlessLoop" ? "again" : "repeat", "loopLabel");
             t.setAttribute("transform", `rotate(-90 ${x - 8} ${(top + bottom) / 2})`);
           }
         }
@@ -559,7 +565,7 @@
     if (id === "input") return state.inputAnchor;
     const n = state.nodes.get(id);
     if (!n || n.x === undefined) return null;
-    if (n.kind === "StateLoop") return { x: n.x + 14, y: n.y + 15 };  // binds `state`: its header
+    if (n.kind === "StateLoop" || n.kind === "EndlessLoop") return { x: n.x + 14, y: n.y + 15 };  // binds `state`: its header
     if (n.kind === "Branch" && n.pill) return { x: n.pill.x + PILL, y: n.pill.y + 15 };
     return { x: n.x + n.size.w, y: n.y + n.size.h / 2 };
   }
@@ -704,7 +710,7 @@
     for (const d of state.graph.definitions) {
       box.append(h("button", { role: "tab", "aria-selected": d === state.def ? "true" : "false",
         onclick: () => showDefinition(d, false) }, d.name, d.drifted ? h("span", { class: "badge warn" }, "drift") : null,
-        d.error ? h("span", { class: "badge warn" }, "error") : null));
+        d.leaf ? h("span", { class: "badge leaf" }, "leaf") : d.error ? h("span", { class: "badge warn" }, "error") : null));
     }
   }
 
@@ -720,7 +726,8 @@
     const out = [h("h2", {}, def.name)];
     out.push(kv([["file", def.file], ["signature", `${def.typeParameters.length ? `<${def.typeParameters.join(", ")}>  ` : ""}${def.inputType} → ${def.outputType}`],
       ["drift", def.drifted ? "the body was edited by hand since it was generated" : null]]));
-    if (def.error) out.push(h("h2", {}, "Does not parse"), h("div", { class: "error" }, def.error));
+    if (def.leaf) out.push(h("h2", {}, "Leaf"), h("p", {}, "No Action ports: this class implements a port in plain Kotlin (a store, a repository call), so it has no flow to draw."));
+    else if (def.error) out.push(h("h2", {}, "Does not parse"), h("div", { class: "error" }, def.error));
     if (def.diff) out.push(...diffPanel(def.diff));
     if (def.run) out.push(...runPanel(def.run));
     const tf = def.ports.filter((p) => p.tFunction).length;
@@ -788,6 +795,8 @@
     Ref: "Reads a value already in scope instead of its input.",
     Branch: "Dispatches on the case of a sealed type.",
     StateLoop: "Runs its step on a state until the step returns the exit case.",
+    EndlessLoop: "Runs its step on a state forever: each step's result is the next state.",
+    Race: "Runs every branch on the same input; the first to finish wins, the others are cancelled.",
     ScopeCall: "Runs its body inside a library scope function.",
     Construct: "Wraps its input in a case of a sealed type.",
     Todo: "An empty slot: generated as TODO().",

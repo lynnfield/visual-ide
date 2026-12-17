@@ -205,7 +205,7 @@ class McpServer(
                 toolResult(summaries.joinToString("\n\n") { summary ->
                     buildString {
                         append("class ${summary.name} (${root.relativizeOrSelf(summary.path)}:${summary.line})")
-                        append(if (summary.parsed) "" else "  DOES NOT PARSE: run `check` for where and why")
+                        append(if (summary.leaf) "  leaf: no Action ports, plain Kotlin over a platform object" else if (summary.parsed) "" else "  DOES NOT PARSE: run `check` for where and why")
                         if (summary.drifted) append("\n  drifted: edited since generated (its @Diagram checksum no longer matches)")
                         summary.ports.forEach { (port, types) ->
                             append("\n  port ${port}: Action<${types.first}, ${types.second}>")
@@ -224,7 +224,9 @@ class McpServer(
             withProject(arguments) { _, project ->
                 val palette = project.palette()
                 val lines = palette.scopeKinds.map { "scope ${it.fqName} { … }: ${if (it.returns == com.genovich.visualide.actions.ScopeKind.Returns.BlockResult) "returns the block's result" else "never returns (loops until cancelled)"}" } +
-                    palette.loopKinds.map { "loop  ${it.fqName}(initial) { state -> … }: end each step with ${it.again.fqName}(nextState) to loop again or ${it.exit.fqName}(result) to exit" }
+                    palette.loopKinds.map { "loop  ${it.fqName}(initial) { state -> … }: end each step with ${it.again.fqName}(nextState) to loop again or ${it.exit.fqName}(result) to exit" } +
+                    palette.endlessLoopKinds.map { "loop  ${it.fqName}(initial) { state -> … }: never returns; each step's result is the next state" } +
+                    palette.raceKinds.map { "race  ${it.fqName}(input, { … }, { … }, …): runs every branch on the input, the first to finish wins" }
                 toolResult(lines.ifEmpty { listOf("No library node kinds on this project's classpath.") }.joinToString("\n"), isError = false)
             }
         },
@@ -250,6 +252,9 @@ class McpServer(
                 val name = arguments.string("class")!!
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name.", isError = true)
+                if (found.leaf) {
+                    return@withProject toolResult("$name is a leaf (no Action ports): there is no flow to work with.", isError = true)
+                }
                 if (found.bodyError != null || found.definition.body == null) {
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
@@ -348,6 +353,9 @@ class McpServer(
                 val name = arguments.string("class")!!
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name.", isError = true)
+                if (found.leaf) {
+                    return@withProject toolResult("$name is a leaf (no Action ports): there is no flow to work with.", isError = true)
+                }
                 if (found.bodyError != null || found.definition.body == null) {
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
@@ -436,6 +444,9 @@ class McpServer(
                 val name = journal.definition.substringAfterLast('.')
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name (the journal's ${journal.definition}) under $root.", isError = true)
+                if (found.leaf) {
+                    return@withProject toolResult("$name is a leaf (no Action ports): there is no flow to work with.", isError = true)
+                }
                 if (found.bodyError != null || found.definition.body == null) {
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
@@ -472,12 +483,12 @@ class McpServer(
     )
 
     private fun flowGraphOf(root: Path, project: StandaloneProject) = FlowGraph(
-        definitions = project.definitions().map { (file, definition, bodyError) ->
+        definitions = project.definitions().map { (file, definition, bodyError, _, leaf) ->
             FlowGraph.definitionOf(
                 definition,
                 file = root.relativizeOrSelf(Paths.get(file.virtualFilePath)),
-                error = bodyError?.let { "doesn't match the shape; run check for where and why" },
-            )
+                error = if (leaf) LEAF_NOTE else bodyError?.let { "doesn't match the shape; run check for where and why" },
+            ).copy(leaf = leaf)
         },
         palette = FlowGraph.paletteOf(project.palette()),
     )

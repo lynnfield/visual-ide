@@ -50,6 +50,8 @@ object Checker {
         val path: Path,
         val line: Int,
         val parsed: Boolean,
+        /** A leaf: no `Action` ports, its body is plain Kotlin and isn't checked against the shape. */
+        val leaf: Boolean,
         val ports: Map<String, Pair<String, String>>,
         val tFunctions: List<String>,
         val drifted: Boolean,
@@ -121,6 +123,7 @@ object Checker {
             path = pathOf(definition.file),
             line = lineColumn(definition.file.text, definition.declaration.textOffset).first,
             parsed = definition.bodyError == null && definition.definition.body != null,
+            leaf = definition.leaf,
             ports = signature.ports,
             tFunctions = definition.definition.portDefaults.keys.toList(),
             drifted = definition.definition.isDrifted,
@@ -218,6 +221,9 @@ object Checker {
      * its own line: what the `functions-based` skill teaches, said where it went wrong.
      */
     private fun hintsIn(invoke: KtNamedFunction): List<Pair<Int, String>> = buildList {
+        (invoke.bodyExpression as? KtBlockExpression)?.takeIf { it.statements.size > 1 }?.let { block ->
+            add(block.textOffset to "write `invoke` as one expression, `= run { val step1 = ...; ...; stepN }`: the model would drop every statement before the `return`.")
+        }
         invoke.collectDescendantsOfType<KtBinaryExpression>().forEach {
             when (it.operationReference.getReferencedName()) {
                 "to" -> add(it.textOffset to "write the pair as a dot call, `${it.left?.text}.to(${it.right?.text})`, not infix `to`.")
@@ -239,7 +245,8 @@ object Checker {
         }
         invoke.collectDescendantsOfType<KtLambdaExpression>().forEach { lambda ->
             val parameter = lambda.valueParameters.singleOrNull()
-            if (parameter != null && parameter.name != "state") {
+            // A loop step is a trailing lambda; a race's branches sit in the parentheses and may name theirs.
+            if (parameter != null && parameter.name != "state" && lambda.parent is KtLambdaArgument) {
                 add(lambda.textOffset to "name the loop step's parameter `state` (`{ state -> ... }`), not `${parameter.name}`.")
             }
             val statements = lambda.bodyExpression?.statements.orEmpty()

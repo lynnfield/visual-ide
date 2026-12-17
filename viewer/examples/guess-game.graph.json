@@ -382,6 +382,8 @@
   ],
   "palette": {
     "scopes": ["com.genovich.components.whileActive"],
-    "loops": ["com.genovich.components.updateLoopUntil"]
+    "loops": ["com.genovich.components.updateLoopUntil"],
+    "endlessLoops": ["com.genovich.components.updateLoop"],
+    "races": []
   }
 }

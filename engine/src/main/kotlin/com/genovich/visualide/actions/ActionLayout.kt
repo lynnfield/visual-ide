@@ -79,6 +79,8 @@ interface ActionLayout : Iterable<ActionLayout> {
                 Action,
                 ScopeCall,
                 StateLoop,
+                EndlessLoop,
+                Race,
                 Construct,
                 Passing,
                 TodoStub,

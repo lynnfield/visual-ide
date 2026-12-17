@@ -84,12 +84,12 @@ private fun run(arguments: Array<String>) {
         if (graph) {
             val root = projectDir.canonicalFile.toPath()
             val flowGraph = FlowGraph(
-                definitions = project.definitions().map { (file, definition, bodyError) ->
+                definitions = project.definitions().map { (file, definition, bodyError, _, leaf) ->
                     FlowGraph.definitionOf(
                         definition,
                         file = runCatching { root.relativize(Paths.get(file.virtualFile.path)).toString() }.getOrElse { file.name },
-                        error = bodyError?.let { describe(it, "").trimEnd() },
-                    )
+                        error = if (leaf) LEAF_NOTE else bodyError?.let { describe(it, "").trimEnd() },
+                    ).copy(leaf = leaf)
                 },
                 palette = FlowGraph.paletteOf(project.palette()),
             )
@@ -101,8 +101,9 @@ private fun run(arguments: Array<String>) {
             val errors = project.compilerErrors(file)
             println("-- ${file.name}: ${errors.size} compiler errors" + errors.joinToString("") { "\n     $it" })
         }
-        project.definitions().forEach { (file, definition, bodyError) ->
+        project.definitions().forEach { (file, definition, bodyError, _, leaf) ->
             println("\n-- class ${definition.name} (${file.name})")
+            if (leaf) println("   leaf: no Action ports, body not parsed")
             if (bodyError != null) println("   body FAILED:\n" + describe(bodyError, "     "))
             println("   body: " + shape(definition.body))
             println("   ports: " + definition.signature().ports)
@@ -113,6 +114,8 @@ private fun run(arguments: Array<String>) {
         println("\n== Palette")
         palette.scopeKinds.forEach { println("   scope ${it.fqName} returns=${it.returns}") }
         palette.loopKinds.forEach { println("   loop  ${it.fqName} again=${it.again.fqName} exit=${it.exit.fqName}") }
+        palette.endlessLoopKinds.forEach { println("   loop  ${it.fqName} endless") }
+        palette.raceKinds.forEach { println("   race  ${it.fqName}") }
     }
 }
 

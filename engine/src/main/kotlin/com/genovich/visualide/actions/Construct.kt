@@ -1,6 +1,7 @@
 package com.genovich.visualide.actions
 
 import com.genovich.visualide.analysis.Expr
+import com.genovich.visualide.analysis.nestedPortCalls
 import com.genovich.visualide.analysis.FunctionSignature
 import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.analysis.SealedCase
@@ -46,6 +47,9 @@ data class Construct(val kind: ConstructKind) : ActionLayout {
             val signature = checkNotNull(call.signature) { "callee did not resolve" }
             check(signature.isConstructor) { "${signature.fqName} is not a constructor" }
             check(call.arguments.size == 1) { "Construct takes exactly one argument" }
+            call.arguments.single().nestedPortCalls.firstOrNull()?.let { nested ->
+                error("its argument calls the port `${nested.receiver?.sourceText}`: the model would drop that call. Make it a step of its own and construct from its result")
+            }
             Construct(checkNotNull(ConstructKind.of(signature)) { "unsupported constructor shape" })
         }.recoverCatching {
             throw Exception("failed to parse ${Construct::class.qualifiedName}", it)
