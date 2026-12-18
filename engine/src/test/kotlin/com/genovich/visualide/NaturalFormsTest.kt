@@ -10,6 +10,7 @@ import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.Passing
 import com.genovich.visualide.actions.Project
 import com.genovich.visualide.actions.Ref
+import com.genovich.visualide.actions.flowing
 import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.ExprStmt
@@ -71,23 +72,29 @@ class NaturalFormsTest {
         ),
     )
 
-    private fun parse(expression: Expr) = ActionLayout.parse(expression).getOrThrow()
+    /** Parsed as a definition body is: [flowing] names the value flowing in. */
+    private fun parse(expression: Expr, flowing: String = "input") = ActionLayout.parse(expression).getOrThrow()!!.flowing(flowing)
+
+    /** Every message in [error]'s causes and suppressed parser failures. */
+    private fun messages(error: Throwable?): String =
+        if (error == null) "" else listOf(error.message.orEmpty(), messages(error.cause))
+            .plus(error.suppressed.map(::messages)).joinToString(" | ")
 
     @Test
     fun nestedCallIsTwoSteps() {
-        assertThat(parse(port("f", port("g", name("x")))))
+        assertThat(parse(port("f", port("g", name("x"))), "x"))
             .isEqualTo(Passing(listOf(Action("g"), Action("f"))))
-        assertThat(parse(port("f", port("g", port("h", name("x"))))))
+        assertThat(parse(port("f", port("g", port("h", name("x")))), "x"))
             .isEqualTo(Passing(listOf(Action("h"), Action("g"), Action("f"))))
     }
 
     @Test
     fun propertyReadIsAProjection() {
         // `show(loaded.first)`: a name is the value flowing in, so the read is a step of its own.
-        assertThat(parse(port("show", property(name("loaded"), "first"))))
+        assertThat(parse(port("show", property(name("loaded"), "first")), "loaded"))
             .isEqualTo(Passing(listOf(Project("first"), Action("show"))))
         // `OneOf.First(show(x))`: the port, then the constructor.
-        assertThat(parse(construct(port("show", name("x")))))
+        assertThat(parse(construct(port("show", name("x"))), "x"))
             .isEqualTo(Passing(listOf(Action("show"), Construct(first))))
         // A fully qualified name is not a read.
         val unit = QualifiedCall("kotlin.Unit", "Unit", "kotlin.Unit", name("kotlin"), Reference("Unit", "Unit", "kotlin.Unit"))
@@ -102,8 +109,44 @@ class NaturalFormsTest {
         assertThat(error).isNotNull()
         assertThat(generateSequence(error) { it.cause }.plus(error!!.suppressed.asSequence()).joinToString { it.message.orEmpty() })
             .contains("getFavorites")
-        // Without a port call inside, the argument is just a value, as before.
-        assertThat(parse(port("show", Opaque("1 + 2", emptyList())))).isEqualTo(Action("show"))
+        // Without a port call inside it still fails: the operator would vanish from the flow.
+        assertThat(ActionLayout.parse(port("show", Opaque("1 + 2", emptyList()))).isFailure).isTrue()
+        // A constant is a value, not a step.
+        assertThat(parse(port("show", Opaque("42", emptyList())))).isEqualTo(Action("show"))
+    }
+
+    private val state = "com.example.ArticleState"
+
+    private fun articleState(vararg arguments: Expr) = Call(
+        sourceText = "ArticleState(…)",
+        resolvedName = "ArticleState",
+        resolvedQualifiedName = state,
+        methodName = "ArticleState",
+        receiver = null,
+        arguments = arguments.toList(),
+        signature = FunctionSignature(
+            fqName = state, isPublic = true, isInline = false, isTopLevel = false, isExtension = false,
+            typeParameters = emptyList(),
+            valueParameters = listOf(
+                FunctionSignature.Parameter("post", TypeShape.Class("com.example.Post", emptyList())),
+                FunctionSignature.Parameter("isFavorite", TypeShape.Class("kotlin.Boolean", emptyList())),
+            ),
+            returnType = TypeShape.Class(state, emptyList()),
+            isConstructor = true,
+        ),
+    )
+
+    /** ShowArticle: `val favorite = …; showArticle(ArticleState(post, favorite))`. */
+    @Test
+    fun constructorOfSeveralNamesIsAConstruct() {
+        val kind = ConstructKind(state, isGeneric = false)
+        assertThat(parse(port("showArticle", articleState(name("post"), name("favorite"))), "post"))
+            .isEqualTo(Passing(listOf(Construct(kind, listOf(Ref("post"), Ref("favorite"))), Action("showArticle"))))
+        assertThat(Construct(kind, listOf(Ref("post"), Ref("favorite"))).generate("input"))
+            .isEqualTo("com.example.ArticleState(post, favorite)")
+        // An argument the shape can't read fails, naming it, rather than vanishing.
+        val error = ActionLayout.parse(articleState(name("post"), Opaque("post.id in favorites", emptyList()))).exceptionOrNull()
+        assertThat(messages(error)).contains("post.id in favorites")
     }
 
     /** ShowHome's arm: `when (next) { is OneOf.First -> { article(next.first); posts }; is OneOf.Second -> next.second }`. */
@@ -122,7 +165,7 @@ class NaturalFormsTest {
                 WhenCase("is OneOf.Second -> next.second", "com.genovich.components.OneOf.Second", listOf(ExprStmt("next.second", property(name("next"), "second")))),
             ),
         )
-        assertThat(parse(expression)).isEqualTo(
+        assertThat(parse(expression, "next")).isEqualTo(
             Branch(
                 listOf(
                     Branch.Case(first.fqName, Passing(listOf(Passing(listOf(Project("first"), Action("article"))), Ref("posts")))),
@@ -144,6 +187,22 @@ class NaturalFormsTest {
         )
         assertThat(parse(expression)).isEqualTo(
             Passing(listOf(Action("load"), Branch(listOf(Branch.Case(first.fqName, Passing(listOf(Project("first"), Action("show"), Construct(first))))), subjectName = "loaded")))
+        )
+    }
+
+    /**
+     * ShowArticle's branch: `{ post -> showArticle(post); toggleFavorite(post.id) }`. The second
+     * statement reaches back past `showArticle`'s result to `post`: the Ref stays, so the graph
+     * doesn't feed `toggleFavorite` the wrong value.
+     */
+    @Test
+    fun nameThatReachesBackStaysARef() {
+        val block = Passing.parseBlock(listOf(
+            ExprStmt("showArticle(post)", port("showArticle", name("post"))),
+            ExprStmt("toggleFavorite(post.id)", port("toggleFavorite", property(name("post"), "id"))),
+        ))
+        assertThat(block.flowing("post")).isEqualTo(
+            Passing(listOf(Action("showArticle"), Passing(listOf(Ref("post"), Project("id"), Action("toggleFavorite")))))
         )
     }
 

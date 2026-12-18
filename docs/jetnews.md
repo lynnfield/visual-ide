@@ -121,3 +121,48 @@ too, without its `show` port). Four of the five left fail on one construct each:
 
 Free GuessGame (`CheckerTest`'s `AgentNatural`) now fails only on the infix `to` and its
 object-equality arms, down from seven grammar points.
+
+### What the first JetNews edits found
+
+Vladimir picked the mix (2026-12-18), so Claude started rewriting the five, hook on. The first
+edit, `ShowInterests` with its port call moved into a `val`, passed the hook, and shouldn't have:
+
+- **A constructor of names vanished.** `showInterests(InterestsState(input, selected))` read as
+  `showInterests` fed `selected`: an argument the engine couldn't read and that called no port was
+  taken as "the value flowing in". Now only a constant (`Unit`, a literal) is; anything else that
+  doesn't parse fails, naming it.
+- **So the engine reads constructors of several values**, design.md §2.5's Construct proper:
+  `Construct(kind, arguments)`, each argument a child node like a `Tuple`'s, for a class that
+  isn't generic. The viewer frames it ("ArticleState  builds") around its values. That alone
+  brought `ShowHome` and `ShowInterests` in, unchanged.
+- **A name that reaches back was read as the previous step.** In `{ post -> showArticle(…);
+  toggleFavorite(post.id) }` the graph fed `toggleFavorite` what `showArticle` returned. Names
+  passed as arguments are now `Ref` steps, and a pass over the parsed definition
+  (`actions/Flowing.kt`) drops the ones that name the value flowing in anyway: the generated code and
+  every existing tree are unchanged, the reach-backs show as `↖ post` reads. Race branches keep
+  their parameter names (`{ post -> … }`) for this, and regenerate with them.
+- **`Passing.then` spliced a node's whole subtree into the sequence** when the first part was a
+  sequence (`body + node`: a node is an `Iterable` of its subtree). Hidden until a `when` subject
+  was a nested call.
+
+### JetNews after the rewrite
+
+[lynnfield/compose-samples](https://github.com/lynnfield/compose-samples), branch
+`claude/m6-jetnews-shapes` on top of step 2's: **all 7 flows parse, 9 leaves, 0 compiler errors**,
+47 unit tests green. What Claude changed in JetNews, each edit checked by the hook:
+
+| Class | Change |
+|---|---|
+| `ShowArticle` | a new leaf port `isFavorite: Action<String, Boolean>` replaces `getFavorites` + `in` |
+| `Refresh` | `showError` answers `RefreshErrorAnswer` (`Retry`/`Keep`), a `when` over it replaces the `if` |
+| `LoadInterests` | a leaf over the repository (same parallel, fail-fast loading); the three single-load leaves went |
+| `ShowHome`, `ShowInterests` | unchanged: the engine reads them now |
+
+Hook runs: 7, rejections caused by the edit itself: 2 (the callers of a changed port type, which
+the compiler half of the hook caught; no shape rejection). The hook still exits 2 while *any* file
+in the project has a problem, so until the last flow was fixed every edit was "rejected" for the
+others: it should block only on the edited file and report the rest.
+
+Still approximate: a constant argument (`reload(Unit)`) regenerates as the value flowing in
+(`reload(it)`), and `LoadInterests` shows as one leaf rather than three parallel loads (an "all"
+node needs a library function to recognize).

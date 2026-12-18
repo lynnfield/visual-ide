@@ -67,6 +67,8 @@ output for `demo/GuessGameDemo`.
   - `Passing`: `names` (comma-separated, one per step) only when the code named a step itself
     (`val next = …`); `binds` on a loop or branch is the code's own name for its state or subject.
   - `Construct`: `fqName`, and `role` (`again`/`exit`) plus `loop` (the loop's id) inside a loop.
+    Built from several values (`ArticleState(post, favorite)`), its children are those values'
+    nodes, slots `argument 1`, `argument 2`, …
 - **Edges**: `flow` joins consecutive steps of a sequence (a step's result is the next one's input);
   `value` goes from the node that binds a name (a step, the loop for `state`, the branch for
   `branch`, `"input"`) to the `Ref` that reads it, labelled with the name. Nesting is not an edge.

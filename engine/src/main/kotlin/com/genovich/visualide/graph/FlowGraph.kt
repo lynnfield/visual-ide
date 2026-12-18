@@ -270,6 +270,7 @@ data class FlowGraph(
 
                 is Construct -> {
                     attrs["fqName"] = layout.kind.fqName
+                    layout.arguments.forEachIndexed { i, argument -> child(argument, i, "argument ${i + 1}", scope) }
                     "Construct" to layout.kind.label
                 }
 

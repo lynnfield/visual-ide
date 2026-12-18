@@ -150,10 +150,11 @@ class CheckerTest {
     @Test
     fun `freely written GuessGame gets one anchored hint per grammar point`() {
         // Since M6 the engine reads a loop parameter named freely, a block of steps and an unbound
-        // `when (x)`: what is left is the infix `to` and the arms that aren't `is` checks.
+        // `when (x)`: what is left is the infix `to` and the arms that aren't `is` checks. The pair,
+        // a port call's argument, is where the parse stops: it no longer reads as "the value flowing in".
         assertThat(problemsIn("AgentNatural.kt")).containsExactly(
+            "15:38 AgentNatural.invoke doesn't match the functions-based shape at `secret to guess`: no node parser accepts it.",
             "15:38 write the pair as a dot call, `secret.to(guess)`, not infix `to`.",
-            "17:13 AgentNatural.invoke doesn't match the functions-based shape at `when (comparison) {`: no node parser accepts it.",
             "18:17 one `is Case ->` check per arm (one sealed case each), not `TooLow, TooHigh`.",
             "19:17 one `is Case ->` check per arm (one sealed case each), not `Correct`.",
         )
@@ -180,7 +181,7 @@ class CheckerTest {
     fun `the report reads as file, line, column, kind and message`() {
         assertThat(report.format().lines().first()).isEqualTo("7 problems (0 compiler, 7 shape):")
         assertThat(report.format())
-            .contains("\n${File(specimens, "AgentNatural.kt").path}:17:13: shape: AgentNatural.invoke doesn't match")
+            .contains("\n${File(specimens, "AgentNatural.kt").path}:15:38: shape: AgentNatural.invoke doesn't match")
             .doesNotContain("../")
     }
 }

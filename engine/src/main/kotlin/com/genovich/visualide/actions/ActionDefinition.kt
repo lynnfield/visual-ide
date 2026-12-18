@@ -277,7 +277,8 @@ data class ActionDefinition(
                         // it; ActionLayout.parse on the same body gives the reason.
                         body = it.invokeBody
                             ?.let { expr -> ActionLayout.parse(expr) }
-                            ?.getOrNull(),
+                            ?.getOrNull()
+                            ?.flowing(INPUT_PARAM_NAME),
                         declaredTypes = it.declaredTypes,
                     )
                     val storedChecksum = it.diagramChecksum

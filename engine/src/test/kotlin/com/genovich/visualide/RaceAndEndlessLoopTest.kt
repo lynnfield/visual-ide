@@ -3,6 +3,7 @@ package com.genovich.visualide
 import com.genovich.visualide.actions.Action
 import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
+import com.genovich.visualide.actions.flowing
 import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.EndlessLoopKind
 import com.genovich.visualide.actions.NodePalette
@@ -123,8 +124,10 @@ class RaceAndEndlessLoopTest {
             lambda(port("content", "postId"), "postId"),
             lambda(port("close", "Unit")),
         )
-        assertThat(ActionLayout.parse(expression).getOrThrow())
-            .isEqualTo(Race(PARALLEL, listOf(Action("content"), Action("close"))))
+        val race = ActionLayout.parse(expression).getOrThrow()?.flowing("input")
+        assertThat(race).isEqualTo(Race(PARALLEL, listOf(Action("content"), Action("close")), parameterNames = listOf("postId", "it")))
+        // The branch keeps its parameter's name, so a body that reads it still compiles regenerated.
+        assertThat(race!!.generate("input")).contains("{ postId ->")
     }
 
     /** ShowArticle in JetNews: `updateLoop(Unit) { state -> … }`, the step's result being the next state. */
@@ -135,7 +138,7 @@ class RaceAndEndlessLoopTest {
             Reference("input", "input", null),
             lambda(port("show", "state"), "state"),
         )
-        assertThat(ActionLayout.parse(expression).getOrThrow()).isEqualTo(EndlessLoop(UPDATE_LOOP, Action("show")))
+        assertThat(ActionLayout.parse(expression).getOrThrow()?.flowing("input")).isEqualTo(EndlessLoop(UPDATE_LOOP, Action("show")))
     }
 
     private val root = EndlessLoop(

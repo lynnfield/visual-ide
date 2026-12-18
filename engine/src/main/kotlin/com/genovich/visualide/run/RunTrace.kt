@@ -157,7 +157,10 @@ data class RunTrace(
                 "ScopeCall" -> if (node.attrs["returns"] == "Nothing") forever(node, input, env) else walk(node.children.single(), input, env)
                 // The journal holds values as text, not objects: a property of one isn't known.
                 "Project" -> V.Unknown
-                "Construct" -> V.Constructed(node.attrs["fqName"] ?: node.label, input)
+                "Construct" -> V.Constructed(
+                    node.attrs["fqName"] ?: node.label,
+                    if (node.children.isEmpty()) input else node.children.map { walk(it, input, env) }.let { V.Unknown },
+                )
                 "Todo" -> diverge(id, "the run reaches an empty arm (TODO)")
                 // Its branches run at once and their calls interleave in the journal: not traced yet.
                 "Race" -> diverge(id, "can't trace a race (${node.label}) yet: its branches' calls interleave")

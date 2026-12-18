@@ -4,6 +4,7 @@ import com.genovich.visualide.analysis.Call
 import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.ExprStmt
 import com.genovich.visualide.analysis.Lambda
+import com.genovich.visualide.analysis.Opaque
 import com.genovich.visualide.analysis.Reference
 import com.genovich.visualide.analysis.Stmt
 import com.genovich.visualide.analysis.ValStmt
@@ -90,24 +91,43 @@ data class Passing(
          * An unnamed sequence is extended rather than nested, so it reads like the steps written out.
          */
         fun then(first: ActionLayout, then: ActionLayout): Passing =
-            if (first is Passing && first.bindings.isEmpty()) of(first.body + then) else of(listOf(first, then))
+            // `listOf(then)`: a node is itself an Iterable of its subtree, so `body + then` would splice it in.
+            if (first is Passing && first.bindings.isEmpty()) of(first.body + listOf(then)) else of(listOf(first, then))
 
         /**
-         * A call's single [argument] as the step before the call, or null when it is just the
-         * value flowing in (a name, a literal: the model takes the previous step). An argument that
-         * doesn't parse but calls a port is an error: dropping it would drop that call.
+         * A call's single [argument] as the step before the call, or null for a constant (a
+         * literal, `Unit`). A name is a [Ref] step, which [flowing] later drops where it is the
+         * value flowing in anyway. Anything else
+         * that doesn't parse is an error, not a silent "value flowing in": an operator or a
+         * constructor the model can't read would vanish from the flow, and a port call in it with them.
          */
         fun argumentStep(argument: Expr): ActionLayout? {
+            if (argument is Reference && (argument.resolvedQualifiedName == UNIT || argument.sourceText == "Unit")) return null
             val parsed = ActionLayout.parse(argument)
-            parsed.getOrNull()?.let { return it.takeUnless { layout -> layout is Ref } }
+            // A name stays a [Ref] here: the whole definition's [flowing] pass drops it where it
+            // names the value already flowing in, and keeps it where it reaches back (`post.id` after
+            // `showArticle(…)` in a block that started from `post`).
+            parsed.getOrNull()?.let { return it }
             argument.nestedPortCalls.firstOrNull()?.let { nested ->
                 throw Exception(
                     "its argument `${argument.sourceText}` calls the port `${nested.receiver?.sourceText}` but doesn't fit the shape: bind its parts as steps of their own",
                     parsed.exceptionOrNull(),
                 )
             }
-            return null
+            if (argument is Reference || argument.isLiteral) return null
+            throw Exception(
+                "its argument `${argument.sourceText}` doesn't fit the shape: bind it as a `val` of its own (or move it into a port) and pass the name",
+                parsed.exceptionOrNull(),
+            )
         }
+
+        private const val UNIT = "kotlin.Unit"
+
+        /** A constant (`42`, `"x"`, `true`, `null`): a value, not a step. */
+        private val Expr.isLiteral: Boolean
+            get() = this is Opaque && LITERAL.matches(sourceText.trim())
+
+        private val LITERAL = Regex("""-?[0-9][0-9_]*(\.[0-9_]+)?[fFdDlLuU]*|"[^"$]*"|'.'|true|false|null""")
 
         /** A [Passing] whose [bindings] keep only the names that differ from `stepN`. */
         fun of(steps: List<ActionLayout>, names: List<String?> = emptyList()): Passing {

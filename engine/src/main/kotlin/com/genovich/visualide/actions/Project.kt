@@ -36,7 +36,7 @@ data class Project(val property: String) : ActionLayout {
             check(qualified.resolvedQualifiedName != qualified.sourceText) { "a qualified name, not a property read" }
             val receiver = checkNotNull(ActionLayout.parse(qualified.receiver).getOrThrow()) { "the receiver didn't parse" }
             // A name is the value flowing in, as for a port call's argument; anything else runs first.
-            if (receiver is Ref) Project(name) else Passing.then(receiver, Project(name))
+            Passing.then(receiver, Project(name))
         }.recoverCatching {
             throw Exception("failed to parse ${Project::class.qualifiedName}", it)
         }
