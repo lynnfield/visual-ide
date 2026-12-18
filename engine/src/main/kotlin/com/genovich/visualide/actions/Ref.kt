@@ -39,6 +39,7 @@ data class Ref(
     companion object : ActionLayout.ExpressionParser<Ref> {
         override fun parse(expression: Expr): Result<Ref> = runCatching {
             checkNotNull(expression as? Reference) { "not a bare reference expression" }
+                .also { check(Literal.of(it) == null) { "`Unit` is a constant, not a name" } }
                 .let { checkNotNull(it.resolvedName) { "failed to resolve named element" } }
                 .let { Ref(it) }
         }.recoverCatching {

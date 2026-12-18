@@ -8,8 +8,8 @@ import com.genovich.visualide.analysis.Reference
  * design.md §2.5's **Project** value-plumbing node: reads one property of the value flowing in,
  * `input.property` — e.g. `loaded.first` to take the value out of a `OneOf.First` case.
  *
- * `name.property` reads the value flowing in (a name is not a step, as for a port call's argument);
- * `f(x).property` is `f` then the projection (a [Passing]). Generated, it is a step of its own:
+ * `name.property` is a [Ref] to `name` then the projection, which [flowing] reduces to the projection
+ * alone where `name` is the value flowing in; `f(x).property` is `f` then the projection (a [Passing]). Generated, it is a step of its own:
  * `val step2 = step1.first`.
  */
 data class Project(val property: String) : ActionLayout {
@@ -35,7 +35,6 @@ data class Project(val property: String) : ActionLayout {
             // `kotlin.Unit`, `pkg.Object`: a fully qualified name, not a read off a value.
             check(qualified.resolvedQualifiedName != qualified.sourceText) { "a qualified name, not a property read" }
             val receiver = checkNotNull(ActionLayout.parse(qualified.receiver).getOrThrow()) { "the receiver didn't parse" }
-            // A name is the value flowing in, as for a port call's argument; anything else runs first.
             Passing.then(receiver, Project(name))
         }.recoverCatching {
             throw Exception("failed to parse ${Project::class.qualifiedName}", it)

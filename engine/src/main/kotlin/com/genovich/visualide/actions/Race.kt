@@ -58,11 +58,11 @@ data class Race(
         return types.firstOrNull { it != TYPE_NOTHING } ?: TYPE_NOTHING
     }
 
-    companion object : ActionLayout.ExpressionParser<Race> {
+    companion object : ActionLayout.ExpressionParser<ActionLayout> {
         /** The branch lambdas' implicit parameter: generated branches read the race's input as `it`. */
         const val BRANCH_INPUT = "it"
 
-        override fun parse(expression: Expr): Result<Race> = runCatching {
+        override fun parse(expression: Expr): Result<ActionLayout> = runCatching {
             val call = checkNotNull(expression.topLevelCall) { "not a call expression" }
             val signature = checkNotNull(call.signature) { "callee did not resolve to a Kotlin function" }
             val kind = checkNotNull(RaceKind.of(signature)) { "${signature.fqName} is not a race shape" }
@@ -72,7 +72,9 @@ data class Race(
                     .also { check(it.parameterNames.size <= 1) { "branch ${i + 1} should take the race's input only" } }
             }
             val names = lambdas.map { it.parameterNames.singleOrNull() ?: BRANCH_INPUT }
-            Race(kind, lambdas.map { Passing.parseBlock(it.statements) }, names.takeIf { n -> n.any { it != BRANCH_INPUT } }.orEmpty())
+            val race = Race(kind, lambdas.map { Passing.parseBlock(it.statements) }, names.takeIf { n -> n.any { it != BRANCH_INPUT } }.orEmpty())
+            // The race's input: a name (usually the value flowing in) runs first, like a port call's argument.
+            Passing.argumentStep(call.arguments[0])?.let { Passing.then(it, race) } ?: race
         }.recoverCatching {
             throw Exception("failed to parse ${Race::class.qualifiedName}", it)
         }

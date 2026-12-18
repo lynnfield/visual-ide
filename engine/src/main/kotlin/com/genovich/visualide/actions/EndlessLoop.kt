@@ -47,12 +47,12 @@ data class EndlessLoop(
         return TYPE_NOTHING
     }
 
-    companion object : ActionLayout.ExpressionParser<EndlessLoop> {
+    companion object : ActionLayout.ExpressionParser<ActionLayout> {
         /** The step lambda's parameter, the same fixed name as [StateLoop]'s. */
         const val STATE_NAME = StateLoop.STATE_NAME
         private const val IMPLICIT_PARAMETER = StateLoop.IMPLICIT_PARAMETER
 
-        override fun parse(expression: Expr): Result<EndlessLoop> = runCatching {
+        override fun parse(expression: Expr): Result<ActionLayout> = runCatching {
             val call = checkNotNull(expression.topLevelCall) { "not a call expression" }
             val signature = checkNotNull(call.signature) { "callee did not resolve to a Kotlin function" }
             val kind = checkNotNull(EndlessLoopKind.of(signature)) { "${signature.fqName} is not an endless-loop shape" }
@@ -60,7 +60,9 @@ data class EndlessLoop(
             val step = checkNotNull(call.arguments[1] as? Lambda) { "the step should be a lambda" }
             check(step.parameterNames.size <= 1) { "the step lambda takes the state only" }
             // `{ state -> … }` as generated; any name, or none (`it`), as written.
-            EndlessLoop(kind, Passing.parseBlock(step.statements), step.parameterNames.singleOrNull() ?: IMPLICIT_PARAMETER)
+            val loop = EndlessLoop(kind, Passing.parseBlock(step.statements), step.parameterNames.singleOrNull() ?: IMPLICIT_PARAMETER)
+            // The initial state: a name (usually the value flowing in) or a constant (`Unit`) runs first.
+            Passing.argumentStep(call.arguments[0])?.let { Passing.then(it, loop) } ?: loop
         }.recoverCatching {
             throw Exception("failed to parse ${EndlessLoop::class.qualifiedName}", it)
         }

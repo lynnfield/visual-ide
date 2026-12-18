@@ -267,6 +267,7 @@
           h: (eff ? 46 : 40) + (types ? TYPE_LINE : 0) };
       }
       case "Ref": return n.size = { w: textWidth(n.label, MONO) + 38, h: 28 };
+      case "Literal": return n.size = { w: textWidth(n.label, MONO) + 28, h: 28 };
       case "Passing": {
         const cs = kids(n).map(measure);
         const f = framedPassing(n) ? PAD : 0;
@@ -468,6 +469,7 @@
     switch (n.kind) {
       case "Action": return drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "", null, typeLine(n));
       case "Ref": return drawLeaf(n, layers.nodes, "ref", `↖ ${n.label}`);
+      case "Literal": return drawLeaf(n, layers.nodes, "ref", n.label);
       case "Construct": {
         if (builds(n)) { frame(n, n.label, "builds"); cs.forEach(draw); return; }
         const role = n.attrs.role;
@@ -544,7 +546,7 @@
   function drawLeaf(n, parent, cls, label, types) {
     const g = el("g", { class: `node ${cls}`, "data-id": n.id, tabindex: n.kind === "Endpoint" || n.id === "_empty" ? -1 : 0, role: "button",
       "aria-label": `${n.kind} ${n.label}` }, parent);
-    el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: n.kind === "Ref" || n.kind === "Construct" || n.kind === "Endpoint" ? n.size.h / 2 : 7 }, g);
+    el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: n.kind === "Ref" || n.kind === "Literal" || n.kind === "Construct" || n.kind === "Endpoint" ? n.size.h / 2 : 7 }, g);
     if (cls.split(" ").includes("effect")) {
       // The T-function boundary: this call leaves the logic and waits on the outside world.
       text(g, n.x + 10, n.y + n.size.h / 2, "T", "tag", "start");
@@ -802,6 +804,7 @@
     EndlessLoop: "Runs its step on a state forever: each step's result is the next state.",
     Race: "Runs every branch on the same input; the first to finish wins, the others are cancelled.",
     ScopeCall: "Runs its body inside a library scope function.",
+    Literal: "A constant: the step's value doesn't depend on its input.",
     Construct: "Builds a value of a class: wraps its input in one, or (framed) from several values.",
     Project: "Reads one property of its input.",
     Todo: "An empty slot: generated as TODO().",

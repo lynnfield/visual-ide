@@ -157,6 +157,8 @@ data class RunTrace(
                 "ScopeCall" -> if (node.attrs["returns"] == "Nothing") forever(node, input, env) else walk(node.children.single(), input, env)
                 // The journal holds values as text, not objects: a property of one isn't known.
                 "Project" -> V.Unknown
+                // A constant prints as the recorder writes it: `kotlin.Unit`, `42`, `text`.
+                "Literal" -> V.Const((node.attrs["text"] ?: node.label).removeSurrounding("\"").removeSuffix("L"))
                 "Construct" -> V.Constructed(
                     node.attrs["fqName"] ?: node.label,
                     if (node.children.isEmpty()) input else node.children.map { walk(it, input, env) }.let { V.Unknown },
@@ -240,6 +242,8 @@ data class RunTrace(
         data class Pair(val first: V, val second: V) : V {
             override val text get() = first.text?.let { a -> second.text?.let { b -> "($a, $b)" } }
         }
+
+        data class Const(override val text: String) : V
 
         data class Constructed(val fqName: String, val inner: V) : V {
             override val text: String? get() = null

@@ -9,6 +9,7 @@ import com.genovich.visualide.actions.ConstructKind
 import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.Passing
 import com.genovich.visualide.actions.Project
+import com.genovich.visualide.actions.Literal
 import com.genovich.visualide.actions.Ref
 import com.genovich.visualide.actions.flowing
 import com.genovich.visualide.analysis.Call
@@ -111,8 +112,8 @@ class NaturalFormsTest {
             .contains("getFavorites")
         // Without a port call inside it still fails: the operator would vanish from the flow.
         assertThat(ActionLayout.parse(port("show", Opaque("1 + 2", emptyList()))).isFailure).isTrue()
-        // A constant is a value, not a step.
-        assertThat(parse(port("show", Opaque("42", emptyList())))).isEqualTo(Action("show"))
+        // A constant is a step of its own that ignores the value flowing in.
+        assertThat(parse(port("show", Opaque("42", emptyList())))).isEqualTo(Passing(listOf(Literal("42"), Action("show"))))
     }
 
     private val state = "com.example.ArticleState"

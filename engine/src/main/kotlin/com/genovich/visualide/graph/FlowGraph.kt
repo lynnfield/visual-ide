@@ -5,6 +5,7 @@ import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.actions.Branch
 import com.genovich.visualide.actions.Construct
+import com.genovich.visualide.actions.Literal
 import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.NodePalette
 import com.genovich.visualide.actions.Passing
@@ -69,7 +70,7 @@ data class FlowGraph(
 
     data class Node(
         val id: String,
-        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Project`, or `Todo`. */
+        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Project`, `Literal`, or `Todo`. */
         val kind: String,
         val label: String,
         val parent: String?,
@@ -261,6 +262,11 @@ data class FlowGraph(
                         }
                     }
                     "Race" to layout.kind.label
+                }
+
+                is Literal -> {
+                    attrs["text"] = layout.text
+                    "Literal" to (if (layout.text == Literal.UNIT) "Unit" else layout.text)
                 }
 
                 is Project -> {

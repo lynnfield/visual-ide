@@ -171,6 +171,22 @@ The `replay` skill (`claude-plugin/skills/replay/`) gives the agent the order: `
 a test that records the run (scripted player, journal written in a `finally`), `trace_run`,
 `replay`, then fix and prove, and what each divergence message means.
 
+## On a hand-written app (M6, JetNews)
+
+`record` and `replay` first assumed generated wiring (`<Name>Assembly`). JetNews wires its classes
+by hand, so a class with no `<Name>Assembly.kt` next to it is now recorded and replayed through its
+own constructor (every port a parameter). The replay test takes the `@Test` the project's tests
+already import (`org.junit.Test` there). The recorder rebuilds sets, maps and public data classes
+(`TopicSelection("Topics-Android-Kotlin", true)`) too, so a JetNews replay has no `TODO`s.
+
+`ShowInterests` in `lynnfield/compose-samples` (PR 5): `ShowInterestsRecordingTest` records a user
+selecting two topics and deselecting one (11 calls, stopped at the screen),
+`ShowInterestsSelectTopicsReplayTest` is the generated replay. Planting "forgot to store the
+selection" (`selectTopic` dropped) fails the replay with `call #2: the code calls
+`getSelectedTopics`, the recording has `selectTopic`` and `trace_run` diverges at the same call.
+The first trace diverged at call #0 for no reason: `getSelectedTopics(Unit)` read as "the value
+flowing in", which is why constants are now `Literal` steps.
+
 ## Limits
 
 - Input checks compare `toString()` texts, and only where the walk can compute the input (a port's
@@ -184,5 +200,5 @@ a test that records the run (scripted player, journal written in a `finally`), `
   turns into the fix's test once it is re-recorded after the fix or its expected calls are edited
   (the skill says so).
 - Replay answers every port, so it checks the flow, not the ports' own implementations.
-- The engine's model passes the previous step to a port call whatever argument the code writes
-  (`docs/claude-plugin.md`); the hook flags code where they differ, and so would the trace.
+- A race (`parallel`) isn't walked or replayed yet: its branches' calls interleave, and a losing
+  branch's cancelled call looks like a stop. Home and the article screen need it.

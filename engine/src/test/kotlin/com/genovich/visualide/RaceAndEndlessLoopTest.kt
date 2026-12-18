@@ -3,6 +3,7 @@ package com.genovich.visualide
 import com.genovich.visualide.actions.Action
 import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
+import com.genovich.visualide.actions.Literal
 import com.genovich.visualide.actions.flowing
 import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.EndlessLoopKind
@@ -125,7 +126,7 @@ class RaceAndEndlessLoopTest {
             lambda(port("close", "Unit")),
         )
         val race = ActionLayout.parse(expression).getOrThrow()?.flowing("input")
-        assertThat(race).isEqualTo(Race(PARALLEL, listOf(Action("content"), Action("close")), parameterNames = listOf("postId", "it")))
+        assertThat(race).isEqualTo(Race(PARALLEL, listOf(Action("content"), Passing(listOf(Literal(Literal.UNIT), Action("close")))), parameterNames = listOf("postId", "it")))
         // The branch keeps its parameter's name, so a body that reads it still compiles regenerated.
         assertThat(race!!.generate("input")).contains("{ postId ->")
     }

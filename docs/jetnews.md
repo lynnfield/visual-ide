@@ -165,6 +165,6 @@ others. Fixed here: with `--focus` the check now exits 3 only for a problem in t
 compiler error anywhere (an edit breaks its callers), and stays quiet about other files' shape
 problems.
 
-Still approximate: a constant argument (`reload(Unit)`) regenerates as the value flowing in
-(`reload(it)`), and `LoadInterests` shows as one leaf rather than three parallel loads (an "all"
+Constants are `Literal` steps now (`reload(Unit)` stays `reload(kotlin.Unit)`, found when the first
+JetNews recording diverged at its first call, `docs/record-replay.md`). Still approximate: `LoadInterests` shows as one leaf rather than three parallel loads (an "all"
 node needs a library function to recognize).

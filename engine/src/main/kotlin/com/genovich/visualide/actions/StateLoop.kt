@@ -63,14 +63,14 @@ data class StateLoop(
         return result
     }
 
-    companion object : ActionLayout.ExpressionParser<StateLoop> {
+    companion object : ActionLayout.ExpressionParser<ActionLayout> {
         /** The step lambda's parameter, fixed so parsing needs no user-chosen name (design.md §2.7). */
         const val STATE_NAME = "state"
 
         /** A lambda's implicit parameter. */
         const val IMPLICIT_PARAMETER = "it"
 
-        override fun parse(expression: Expr): Result<StateLoop> = runCatching {
+        override fun parse(expression: Expr): Result<ActionLayout> = runCatching {
             // Fully qualified as generated, or imported as people and agents write it.
             val call = checkNotNull(expression.topLevelCall) { "not a call expression" }
             val signature = checkNotNull(call.signature) { "callee did not resolve to a Kotlin function" }
@@ -79,7 +79,9 @@ data class StateLoop(
             val step = checkNotNull(call.arguments[1] as? Lambda) { "the step should be a lambda" }
             check(step.parameterNames.size <= 1) { "the step lambda takes the state only" }
             // `{ state -> … }` as generated; any name, or none (`it`), as written.
-            StateLoop(kind, Passing.parseBlock(step.statements), step.parameterNames.singleOrNull() ?: IMPLICIT_PARAMETER)
+            val loop = StateLoop(kind, Passing.parseBlock(step.statements), step.parameterNames.singleOrNull() ?: IMPLICIT_PARAMETER)
+            // The initial state: a name (usually the value flowing in) or a constant (`Unit`) runs first.
+            Passing.argumentStep(call.arguments[0])?.let { Passing.then(it, loop) } ?: loop
         }.recoverCatching {
             throw Exception("failed to parse ${StateLoop::class.qualifiedName}", it)
         }
