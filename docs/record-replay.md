@@ -187,6 +187,24 @@ selection" (`selectTopic` dropped) fails the replay with `call #2: the code call
 The first trace diverged at call #0 for no reason: `getSelectedTopics(Unit)` read as "the value
 flowing in", which is why constants are now `Literal` steps.
 
+### Races
+
+A race (`parallel`) runs its branches side by side, so their calls interleave in a journal (logged as
+they start), and a losing branch's call was cancelled: it has no result, like a stop. `RunTrace`
+walks each branch as its own coroutine (the walk is a `sequence`): a port call waits, the race waits
+for any of its branches' ports at once, and the journal's next call resumes the branch it belongs to.
+A call without a result parks its branch; when every branch is parked the run has stopped there.
+Once a branch wins, the calls the losers had already started (later in the journal, no result) are
+placed before the race moves on. In the replay, a call without a result waits to be cancelled unless
+it is the recording's last call, which ends the run with an exception that isn't a cancellation, so
+it ends a race too and not only its branch.
+
+JetNews's Home (`ShowHome`, PR 5): `ShowHomeRecordingTest` bookmarks a post, opens another and closes
+it, then pulls to refresh, 16 calls across the three branches; `ShowHomeBookmarkOpenRefreshReplayTest`
+replays it. Planting "keep the old posts after a refresh" fails the replay at call #13 (`showHome` gets
+the old posts) and the trace at #14 (`openArticle` gets the old posts: `showHome`'s `HomeState` is
+built by the flow, see the first limit).
+
 ## Limits
 
 - Input checks compare `toString()` texts, and only where the walk can compute the input (a port's
@@ -200,5 +218,5 @@ flowing in", which is why constants are now `Literal` steps.
   turns into the fix's test once it is re-recorded after the fix or its expected calls are edited
   (the skill says so).
 - Replay answers every port, so it checks the flow, not the ports' own implementations.
-- A race (`parallel`) isn't walked or replayed yet: its branches' calls interleave, and a losing
-  branch's cancelled call looks like a stop. Home and the article screen need it.
+- A value built by `Construct` from several values (`HomeState(p, favorites)`) has no text either, so
+  the trace checks the next port whose input it knows, and can name a later call than the replay.

@@ -224,7 +224,8 @@ Current node types, each in its own file:
 - `Race` — a **library-derived** race (design.md D13, M6): e.g. the real
   `parallel(input, { … }, { … }, …)`, every branch on the same input, the first to finish wins.
   `RaceKind` is inferred from `fun <I, O> f(input: I, b1: (I) -> O, b2: (I) -> O, vararg …): O`
-  (not inline); branch lambdas may name their parameter freely. `RunTrace` doesn't walk races yet.
+  (not inline); branch lambdas may name their parameter freely. `RunTrace` walks each branch as its
+  own coroutine and places their interleaved calls (`docs/record-replay.md`).
 - `Construct` — design.md §2.5's Construct: a built-in Kotlin construct. Single-argument form
   (`pkg.Case(x)`) wraps the value flowing in and ends a `StateLoop` step with its again/exit case;
   with `arguments` (M6) it builds a non-generic class from several values, each a child node like

@@ -62,7 +62,8 @@ output for `demo/GuessGameDemo`.
   - `ScopeCall`: `fqName`, `returns` (`Nothing` or `BlockResult`).
   - `StateLoop`: `fqName`, `again`, `exit` (the case constructors' FQNs), `binds` (`state`).
   - `EndlessLoop`: `fqName`, `binds` (`state`); its child's slot is `step`.
-  - `Race`: `fqName`; its children's slots are `branch 1…N`.
+  - `Race`: `fqName`, and `binds` (the branch lambdas' parameter names, comma-separated) when any
+    is named; its children's slots are `branch 1…N`.
   - `Project`: `property`.
   - `Literal`: `text` (a constant: `kotlin.Unit`, `42`, `"text"`); its label shows `Unit` for `kotlin.Unit`.
   - `Passing`: `names` (comma-separated, one per step) only when the code named a step itself

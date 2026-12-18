@@ -9,7 +9,7 @@ import com.genovich.visualide.actions.ActionDefinition
  *
  * - `RunJournal.kt` ([journalSource]), the same for every definition: wraps an `Action` so each call
  *   is logged, and writes the `visual-ide.journal` JSON. It depends on `com.genovich.components.Action`
- *   and the stdlib only.
+ *   and the stdlib only (plus `kotlinx.coroutines.awaitCancellation` for replay).
  * - `<Name>Recording.kt` ([generate]): `<Name>Assembly` with the same parameters and defaults, every
  *   port wrapped with `journal.port(…)` and the result with `journal.run(…)`. A class written by hand
  *   with no assembly (JetNews) is built through its own constructor instead: [constructor].
@@ -30,10 +30,16 @@ object Recording {
      */
     fun generate(definition: ActionDefinition, packageName: String, constructor: Boolean = false): String {
         val signature = definition.signature()
-        val typeParameters = signature.typeParameters.takeIf { it.isNotEmpty() }?.joinToString(", ", "<", ">").orEmpty()
         val qualifiedName = if (packageName.isEmpty()) definition.name else "$packageName.${definition.name}"
         val parameters = listOf("$JOURNAL_PARAM_NAME: $JOURNAL_CLASS = $JOURNAL_CLASS(\"$qualifiedName\")") +
             definition.assemblyParameters(signature)
+        // Only the type variables the function's own types mention: a class that declares its port
+        // types leaves inference's leftovers (a property read's fresh variable) unused, and Kotlin
+        // can't infer an unused one at the call.
+        val mentioned = parameters + "${signature.inputType} ${signature.outputType}"
+        val typeParameters = signature.typeParameters
+            .filter { name -> mentioned.any { Regex("\\b${Regex.escape(name)}\\b").containsMatchIn(it) } }
+            .takeIf { it.isNotEmpty() }?.joinToString(", ", "<", ">").orEmpty()
         val arguments = buildList {
             if (parameters.any { it.startsWith("`${ActionDefinition.UI_STATE_FLOW_PARAM_NAME}`:") }) {
                 add("`${ActionDefinition.UI_STATE_FLOW_PARAM_NAME}` = `${ActionDefinition.UI_STATE_FLOW_PARAM_NAME}`")

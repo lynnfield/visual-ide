@@ -172,7 +172,13 @@ class RunReplay(private val definition: String, private val calls: List<Call>, p
                 next++
                 call
             }
-            if (!call.returned) throw Stopped()
+            if (!call.returned) {
+                // The recording's last call: the run ends here. Any other call without a result was
+                // cancelled while waiting (a race's losing branch, or a branch still waiting when the
+                // run ended): it waits here until the code cancels it.
+                if (call === calls.last()) throw Stopped()
+                kotlinx.coroutines.awaitCancellation()
+            }
             @Suppress("UNCHECKED_CAST")
             call.output as O
         }
@@ -192,6 +198,9 @@ class RunReplay(private val definition: String, private val calls: List<Call>, p
 
     private fun fail(message: String): Nothing = throw AssertionError("Replay of $definition: $message")
 
-    /** The recording ends while the run waits at a port: [check] treats that as the end of the run. */
-    private class Stopped : kotlin.coroutines.cancellation.CancellationException("the recording ends here")
+    /**
+     * The recording ends while the run waits at a port: [check] treats that as the end of the run.
+     * Not a cancellation, so it ends a race (`parallel`) too instead of only its branch.
+     */
+    private class Stopped : RuntimeException("the recording ends here")
 }

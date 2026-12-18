@@ -168,3 +168,14 @@ problems.
 Constants are `Literal` steps now (`reload(Unit)` stays `reload(kotlin.Unit)`, found when the first
 JetNews recording diverged at its first call, `docs/record-replay.md`). Still approximate: `LoadInterests` shows as one leaf rather than three parallel loads (an "all"
 node needs a library function to recognize).
+
+## Step 3: record and replay on JetNews
+
+`docs/record-replay.md` has the details. Interests (`ShowInterests`) and Home (`ShowHome`, a race of
+Home, open article and pull to refresh in an endless loop) are each recorded by a scripted test,
+traced, and replayed by a generated test; a planted bug fails the replay and the trace in both.
+What it took: constants as `Literal` steps (the first trace diverged at call #0 on
+`getSelectedTopics(Unit)`), recording a hand-wired class through its constructor, the project's own
+`@Test`, rebuilding sets, maps and data classes, unused type variables dropped from `<Name>Recording`,
+and races in `RunTrace` and `RunReplay`.
+

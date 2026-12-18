@@ -252,13 +252,14 @@ data class FlowGraph(
 
                 is Race -> {
                     attrs["fqName"] = layout.kind.fqName
+                    if (layout.parameterNames.isNotEmpty()) attrs["binds"] = layout.branches.indices.joinToString(",") { layout.parameterName(it) }
                     layout.branches.forEachIndexed { i, branch ->
                         if (branch == null) {
                             val todoId = "$id.$i"
                             nodes.add(Node(todoId, "Todo", "TODO", id, "branch ${i + 1}", emptyList(), emptyMap()))
                             children.add(todoId)
                         } else {
-                            child(branch, i, "branch ${i + 1}", scope)
+                            child(branch, i, "branch ${i + 1}", scope.with(layout.parameterName(i), id))
                         }
                     }
                     "Race" to layout.kind.label
