@@ -14,7 +14,7 @@ plugins {
 // The engine release the Claude plugin downloads (claude-plugin/scripts/engine-version): bump both
 // together (and plugin.json); merging to main publishes release `engine-v<version>`
 // (.github/workflows/engine-release.yml).
-version = "0.3.0"
+version = "0.3.1"
 
 kotlin {
     jvmToolchain(21)
