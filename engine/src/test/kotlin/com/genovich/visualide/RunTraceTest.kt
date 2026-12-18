@@ -112,3 +112,67 @@ class RunTraceTest {
         )
     }
 }
+
+/**
+ * A race's branches wait side by side, so a recording interleaves their calls (logged as they
+ * start): JetNews's Home, `updateLoop(input) { posts -> when (val next = parallel(posts, { show(it) },
+ * { refresh(it) })) { … } }` reduced to a race of two T-functions in an endless loop.
+ */
+@OptIn(kotlin.uuid.ExperimentalUuidApi::class)
+class RunTraceRaceTest {
+    private val race = com.genovich.visualide.actions.Race(
+        RaceAndEndlessLoopTest.PARALLEL,
+        listOf(com.genovich.visualide.actions.Action("show"), com.genovich.visualide.actions.Action("refresh")),
+    )
+    private val graph = FlowGraph.definitionOf(
+        com.genovich.visualide.actions.ActionDefinition(
+            name = "Home",
+            body = com.genovich.visualide.actions.EndlessLoop(RaceAndEndlessLoopTest.UPDATE_LOOP, race, stateName = "posts"),
+        )
+    )
+
+    private fun text(t: String) = Journal.Value("kotlin.String", t, kotlin = "\"$t\"")
+
+    @Test
+    fun `the winner's call carries on, the losers' calls are placed and parked`() {
+        val journal = Journal(
+            definition = "Home",
+            input = text("a"),
+            calls = listOf(
+                Call("show", text("a"), null), // lost: cancelled when refresh won
+                Call("refresh", text("a"), text("b")),
+                Call("show", text("b"), null), // the run ends here, both waiting
+                Call("refresh", text("b"), null),
+            ),
+        )
+        val trace = RunTrace.of(graph, journal)
+
+        assertThat(trace.status).isEqualTo(RunTrace.Status.Stopped)
+        assertThat(trace.calls.map { "${it.port}@${it.nodeId}" })
+            .containsExactly("show@0.0.0", "refresh@0.0.1", "show@0.0.0", "refresh@0.0.1")
+    }
+
+    @Test
+    fun `a loser started before the winner returned is placed before the race moves on`() {
+        val journal = Journal(
+            definition = "Home",
+            input = text("a"),
+            calls = listOf(
+                Call("show", text("a"), text("b")), // won; refresh had already started
+                Call("refresh", text("a"), null),
+                Call("show", text("b"), null),
+                Call("refresh", text("b"), null),
+            ),
+        )
+        assertThat(RunTrace.of(graph, journal).status).isEqualTo(RunTrace.Status.Stopped)
+    }
+
+    @Test
+    fun `a call none of the branches waits for is a divergence naming them all`() {
+        val journal = Journal(definition = "Home", input = text("a"), calls = listOf(Call("close", text("a"), null)))
+        val trace = RunTrace.of(graph, journal)
+
+        assertThat(trace.status).isEqualTo(RunTrace.Status.Diverged)
+        assertThat(trace.divergence!!.reason).isEqualTo("the flow waits at `show`, `refresh` here, the recording has `close`")
+    }
+}

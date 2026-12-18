@@ -68,10 +68,10 @@ class StandaloneProject private constructor(
             file.declarations.filterIsInstance<KtClassOrObject>().mapNotNull { ktClass ->
                 val info = StandaloneKotlinAnalysis.parseClass(ktClass)
                 val parsed = ActionDefinition.parse(info) ?: return@mapNotNull null
-                val bodyError = info.invokeBody?.let { ActionLayout.parse(it).exceptionOrNull() }
-                if (bodyError != null && info.declaredTypes?.ports?.isEmpty() == true) {
+                if (info.declaredTypes?.ports?.isEmpty() == true) {
                     return@mapNotNull Definition(file, parsed.copy(body = null), null, ktClass, leaf = true)
                 }
+                val bodyError = info.invokeBody?.let { ActionLayout.parse(it).exceptionOrNull() }
                 val withPorts = assemblies
                     .filter { it.containingKtFile.packageFqName == file.packageFqName }
                     .firstNotNullOfOrNull { assembly ->

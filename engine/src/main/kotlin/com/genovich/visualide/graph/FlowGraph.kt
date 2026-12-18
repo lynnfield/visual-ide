@@ -5,9 +5,11 @@ import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.actions.Branch
 import com.genovich.visualide.actions.Construct
+import com.genovich.visualide.actions.Literal
 import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.NodePalette
 import com.genovich.visualide.actions.Passing
+import com.genovich.visualide.actions.Project
 import com.genovich.visualide.actions.Race
 import com.genovich.visualide.actions.Ref
 import com.genovich.visualide.actions.ScopeCall
@@ -68,7 +70,7 @@ data class FlowGraph(
 
     data class Node(
         val id: String,
-        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `EndlessLoop`, `Race`, `Construct`, or `Todo`. */
+        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Project`, `Literal`, or `Todo`. */
         val kind: String,
         val label: String,
         val parent: String?,
@@ -182,12 +184,13 @@ data class FlowGraph(
                     var stepScope = scope
                     var previous: String? = null
                     layout.body.forEachIndexed { i, step ->
-                        val stepName = "step${i + 1}"
+                        val stepName = layout.nameOf(i)
                         val stepId = child(step, i, "step ${i + 1}", stepScope)!!
                         previous?.let { edges.add(Edge(it, stepId, "flow")) }
                         previous = stepId
                         stepScope = stepScope.with(stepName, stepId)
                     }
+                    if (layout.bindings.isNotEmpty()) attrs["names"] = layout.body.indices.joinToString(",") { layout.nameOf(it) }
                     "Passing" to "sequence"
                 }
 
@@ -209,7 +212,7 @@ data class FlowGraph(
                 is Branch -> {
                     val subject = id
                     layout.cases.forEachIndexed { i, case ->
-                        val caseScope = scope.with(Branch.SUBJECT_NAME, subject)
+                        val caseScope = scope.with(layout.subjectName, subject)
                         attrs["case$i"] = case.caseTypeQualifiedName
                         if (case.body == null) {
                             // An empty arm is still an arm: show it as a TODO slot.
@@ -220,7 +223,7 @@ data class FlowGraph(
                             child(case.body, i, "case ${case.caseTypeQualifiedName}", caseScope)
                         }
                     }
-                    attrs["binds"] = Branch.SUBJECT_NAME
+                    attrs["binds"] = layout.subjectName
                     "Branch" to "when"
                 }
 
@@ -235,34 +238,46 @@ data class FlowGraph(
                     attrs["fqName"] = layout.kind.fqName
                     attrs["again"] = layout.kind.again.fqName
                     attrs["exit"] = layout.kind.exit.fqName
-                    attrs["binds"] = StateLoop.STATE_NAME
-                    child(layout.body, 0, "step", scope.with(StateLoop.STATE_NAME, id))
+                    attrs["binds"] = layout.stateName
+                    child(layout.body, 0, "step", scope.with(layout.stateName, id))
                     "StateLoop" to layout.kind.label
                 }
 
                 is EndlessLoop -> {
                     attrs["fqName"] = layout.kind.fqName
-                    attrs["binds"] = EndlessLoop.STATE_NAME
-                    child(layout.body, 0, "step", scope.with(EndlessLoop.STATE_NAME, id))
+                    attrs["binds"] = layout.stateName
+                    child(layout.body, 0, "step", scope.with(layout.stateName, id))
                     "EndlessLoop" to layout.kind.label
                 }
 
                 is Race -> {
                     attrs["fqName"] = layout.kind.fqName
+                    if (layout.parameterNames.isNotEmpty()) attrs["binds"] = layout.branches.indices.joinToString(",") { layout.parameterName(it) }
                     layout.branches.forEachIndexed { i, branch ->
                         if (branch == null) {
                             val todoId = "$id.$i"
                             nodes.add(Node(todoId, "Todo", "TODO", id, "branch ${i + 1}", emptyList(), emptyMap()))
                             children.add(todoId)
                         } else {
-                            child(branch, i, "branch ${i + 1}", scope)
+                            child(branch, i, "branch ${i + 1}", scope.with(layout.parameterName(i), id))
                         }
                     }
                     "Race" to layout.kind.label
                 }
 
+                is Literal -> {
+                    attrs["text"] = layout.text
+                    "Literal" to (if (layout.text == Literal.UNIT) "Unit" else layout.text)
+                }
+
+                is Project -> {
+                    attrs["property"] = layout.property
+                    "Project" to ".${layout.property}"
+                }
+
                 is Construct -> {
                     attrs["fqName"] = layout.kind.fqName
+                    layout.arguments.forEachIndexed { i, argument -> child(argument, i, "argument ${i + 1}", scope) }
                     "Construct" to layout.kind.label
                 }
 

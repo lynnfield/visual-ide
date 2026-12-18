@@ -97,7 +97,22 @@ class RunJournal(private val definition: String) {
             is Triple<*, *, *> -> listOf(value.first, value.second, value.third).map(::kotlinOf)
                 .takeIf { null !in it }?.joinToString(", ", "kotlin.Triple(", ")")
             is List<*> -> value.map(::kotlinOf).takeIf { null !in it }?.joinToString(", ", "listOf(", ")")
-            else -> if (isObject(value)) kotlinName(value.javaClass) else null
+            is Set<*> -> value.map(::kotlinOf).takeIf { null !in it }?.joinToString(", ", "setOf(", ")")
+            is Map<*, *> -> value.entries.map { (k, v) -> kotlinOf(k)?.let { a -> kotlinOf(v)?.let { b -> "$a to $b" } } }
+                .takeIf { null !in it }?.joinToString(", ", "mapOf(", ")")
+            else -> if (isObject(value)) kotlinName(value.javaClass) else dataClassOf(value)
+        }
+
+        /** A public data class rebuilt through its constructor, `pkg.Selection("a", true)`, when every property can be. */
+        fun dataClassOf(value: Any): String? {
+            val type = value.javaClass
+            if (!java.lang.reflect.Modifier.isPublic(type.modifiers)) return null
+            val components = type.methods
+                .filter { it.parameterCount == 0 && Regex("component[0-9]+").matches(it.name) }
+                .sortedBy { it.name.removePrefix("component").toInt() }
+            if (components.isEmpty() || type.constructors.none { it.parameterCount == components.size }) return null
+            val arguments = components.map { kotlinOf(it.invoke(value)) }
+            return if (null in arguments) null else arguments.joinToString(", ", kotlinName(type) + "(", ")")
         }
 
         fun isObject(value: Any): Boolean =
@@ -157,7 +172,13 @@ class RunReplay(private val definition: String, private val calls: List<Call>, p
                 next++
                 call
             }
-            if (!call.returned) throw Stopped()
+            if (!call.returned) {
+                // The recording's last call: the run ends here. Any other call without a result was
+                // cancelled while waiting (a race's losing branch, or a branch still waiting when the
+                // run ended): it waits here until the code cancels it.
+                if (call === calls.last()) throw Stopped()
+                kotlinx.coroutines.awaitCancellation()
+            }
             @Suppress("UNCHECKED_CAST")
             call.output as O
         }
@@ -177,6 +198,9 @@ class RunReplay(private val definition: String, private val calls: List<Call>, p
 
     private fun fail(message: String): Nothing = throw AssertionError("Replay of $definition: $message")
 
-    /** The recording ends while the run waits at a port: [check] treats that as the end of the run. */
-    private class Stopped : kotlin.coroutines.cancellation.CancellationException("the recording ends here")
+    /**
+     * The recording ends while the run waits at a port: [check] treats that as the end of the run.
+     * Not a cancellation, so it ends a race (`parallel`) too instead of only its branch.
+     */
+    private class Stopped : RuntimeException("the recording ends here")
 }

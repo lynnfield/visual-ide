@@ -54,7 +54,7 @@ output for `demo/GuessGameDemo`.
   `Todo`) come from the class's declared types where it has them and from structural inference
   where it leaves them open (`docs/port-types.md`). A renderer shortens them for display.
 - **Kinds** are the engine's nodes: `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`,
-  `StateLoop`, `EndlessLoop`, `Race`, `Construct`, plus `Todo` for an empty branch arm or race branch. `attrs` are strings:
+  `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Project`, `Literal`, plus `Todo` for an empty branch arm or race branch. `attrs` are strings:
   - `Action`: `port`, `tFunction` (`"true"`/`"false"`).
   - `Ref`: `name`, `source` (id of the node that binds the name, or `"input"` for the definition's own
     input).
@@ -62,8 +62,15 @@ output for `demo/GuessGameDemo`.
   - `ScopeCall`: `fqName`, `returns` (`Nothing` or `BlockResult`).
   - `StateLoop`: `fqName`, `again`, `exit` (the case constructors' FQNs), `binds` (`state`).
   - `EndlessLoop`: `fqName`, `binds` (`state`); its child's slot is `step`.
-  - `Race`: `fqName`; its children's slots are `branch 1…N`.
+  - `Race`: `fqName`, and `binds` (the branch lambdas' parameter names, comma-separated) when any
+    is named; its children's slots are `branch 1…N`.
+  - `Project`: `property`.
+  - `Literal`: `text` (a constant: `kotlin.Unit`, `42`, `"text"`); its label shows `Unit` for `kotlin.Unit`.
+  - `Passing`: `names` (comma-separated, one per step) only when the code named a step itself
+    (`val next = …`); `binds` on a loop or branch is the code's own name for its state or subject.
   - `Construct`: `fqName`, and `role` (`again`/`exit`) plus `loop` (the loop's id) inside a loop.
+    Built from several values (`ArticleState(post, favorite)`), its children are those values'
+    nodes, slots `argument 1`, `argument 2`, …
 - **Edges**: `flow` joins consecutive steps of a sequence (a step's result is the next one's input);
   `value` goes from the node that binds a name (a step, the loop for `state`, the branch for
   `branch`, `"input"`) to the `Ref` that reads it, labelled with the name. Nesting is not an edge.

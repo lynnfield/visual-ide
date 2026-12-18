@@ -83,3 +83,99 @@ already asks for, not library shapes; step 2 brings them into the shape with the
   port call input as the race's input, as it does for every port call.
 - Android's `androidx.compose.runtime.remember` has the scope-call shape and shows up in the palette.
 - The IntelliJ plugin's UAST adapter still keeps only the `return` of a block body; it is frozen.
+
+## Step 2: the forms JetNews is written in
+
+Vladimir chose (2026-12-17) to have the engine read JetNews's library shapes as written, then
+(recommended mix) the language forms agents commonly write, leaving the rare ones for Claude to
+rewrite with the hook on.
+
+### What the engine reads now
+
+- **Nested calls.** `f(g(x))` is `g`, then `f`: a `Passing` built by `Passing.then`. Same for a
+  constructor (`OneOf.First(show(x))`) and a `when` subject (`when (val loaded = load(input))`),
+  which used to drop `load` silently. A plain name as the argument is still "the value flowing in".
+- **Property reads**: `Project` (design.md §2.5), `loaded.first`. Generated as its own step.
+- **Blocks anywhere.** `run { }`, a loop step, a race branch, a `when` arm and a multi-statement
+  `invoke` body are all `Passing.parseBlock`: `val x = …` names a step (kept in `Passing.bindings`
+  and regenerated as written), a bare statement is a step nobody reads.
+- **Names as written.** Loops keep their parameter's name (`{ posts -> }`, or `it`), `Branch` its
+  subject's (`when (val loaded = …)`, or the name in `when (next)`); refs to them resolve in the graph
+  and in `RunTrace`.
+- **Hidden port calls fail.** An expression the IR has no shape for (an operator, `if`) is now
+  `Opaque`, which keeps the calls inside it, so `ArticleState(post, post.id in getFavorites(Unit))`
+  fails instead of reading as a bare `showArticle` with `getFavorites` gone.
+
+### After
+
+**3 of 8 flows** parse correctly: `JetNews`, `ArticleFeature`, `LoadAndShow` (it parsed before
+too, without its `show` port). Four of the five left fail on one construct each:
+
+| Class | Construct | Fix in JetNews |
+|---|---|---|
+| `ShowArticle` | `ArticleState(post, post.id in getFavorites(Unit))` | a step for the favorites, a port that builds the state |
+| `ShowHome` | `HomeState(p, getFavorites(Unit))` | same |
+| `ShowInterests` | `InterestsState(input, getSelectedTopics(Unit))` | same |
+| `Refresh` | `if (showError(…)) OneOf.First(Unit) else OneOf.Second(input)` | `showError` answers a sealed type, `when` over it |
+| `LoadInterests` | `coroutineScope { async … await }` | three loads in sequence, or a library "all" node |
+
+Free GuessGame (`CheckerTest`'s `AgentNatural`) now fails only on the infix `to` and its
+object-equality arms, down from seven grammar points.
+
+### What the first JetNews edits found
+
+Vladimir picked the mix (2026-12-18), so Claude started rewriting the five, hook on. The first
+edit, `ShowInterests` with its port call moved into a `val`, passed the hook, and shouldn't have:
+
+- **A constructor of names vanished.** `showInterests(InterestsState(input, selected))` read as
+  `showInterests` fed `selected`: an argument the engine couldn't read and that called no port was
+  taken as "the value flowing in". Now only a constant (`Unit`, a literal) is; anything else that
+  doesn't parse fails, naming it.
+- **So the engine reads constructors of several values**, design.md §2.5's Construct proper:
+  `Construct(kind, arguments)`, each argument a child node like a `Tuple`'s, for a class that
+  isn't generic. The viewer frames it ("ArticleState  builds") around its values. That alone
+  brought `ShowHome` and `ShowInterests` in, unchanged.
+- **A name that reaches back was read as the previous step.** In `{ post -> showArticle(…);
+  toggleFavorite(post.id) }` the graph fed `toggleFavorite` what `showArticle` returned. Names
+  passed as arguments are now `Ref` steps, and a pass over the parsed definition
+  (`actions/Flowing.kt`) drops the ones that name the value flowing in anyway: the generated code and
+  every existing tree are unchanged, the reach-backs show as `↖ post` reads. Race branches keep
+  their parameter names (`{ post -> … }`) for this, and regenerate with them.
+- **`Passing.then` spliced a node's whole subtree into the sequence** when the first part was a
+  sequence (`body + node`: a node is an `Iterable` of its subtree). Hidden until a `when` subject
+  was a nested call.
+
+### JetNews after the rewrite
+
+[lynnfield/compose-samples](https://github.com/lynnfield/compose-samples), branch
+`claude/m6-jetnews-shapes` on top of step 2's: **all 7 flows parse, 9 leaves, 0 compiler errors**,
+47 unit tests green. What Claude changed in JetNews, each edit checked by the hook:
+
+| Class | Change |
+|---|---|
+| `ShowArticle` | a new leaf port `isFavorite: Action<String, Boolean>` replaces `getFavorites` + `in` |
+| `Refresh` | `showError` answers `RefreshErrorAnswer` (`Retry`/`Keep`), a `when` over it replaces the `if` |
+| `LoadInterests` | a leaf over the repository (same parallel, fail-fast loading); the three single-load leaves went |
+| `ShowHome`, `ShowInterests` | unchanged: the engine reads them now |
+
+Hook runs: 7, rejections caused by the edit itself: 2 (the callers of a changed port type, which
+the compiler half of the hook caught; no shape rejection). The hook still exits 2 while *any* file
+in the project has a problem, so until the last flow was fixed every edit was "rejected" for the
+others. Fixed here: with `--focus` the check now exits 3 only for a problem in the edited file or a
+compiler error anywhere (an edit breaks its callers), and stays quiet about other files' shape
+problems.
+
+Constants are `Literal` steps now (`reload(Unit)` stays `reload(kotlin.Unit)`, found when the first
+JetNews recording diverged at its first call, `docs/record-replay.md`). Still approximate: `LoadInterests` shows as one leaf rather than three parallel loads (an "all"
+node needs a library function to recognize).
+
+## Step 3: record and replay on JetNews
+
+`docs/record-replay.md` has the details. Interests (`ShowInterests`) and Home (`ShowHome`, a race of
+Home, open article and pull to refresh in an endless loop) are each recorded by a scripted test,
+traced, and replayed by a generated test; a planted bug fails the replay and the trace in both.
+What it took: constants as `Literal` steps (the first trace diverged at call #0 on
+`getSelectedTopics(Unit)`), recording a hand-wired class through its constructor, the project's own
+`@Test`, rebuilding sets, maps and data classes, unused type variables dropped from `<Name>Recording`,
+and races in `RunTrace` and `RunReplay`.
+

@@ -224,9 +224,31 @@ Current node types, each in its own file:
 - `Race` — a **library-derived** race (design.md D13, M6): e.g. the real
   `parallel(input, { … }, { … }, …)`, every branch on the same input, the first to finish wins.
   `RaceKind` is inferred from `fun <I, O> f(input: I, b1: (I) -> O, b2: (I) -> O, vararg …): O`
-  (not inline); branch lambdas may name their parameter freely. `RunTrace` doesn't walk races yet.
-- `Construct` — design.md §2.5's Construct, single-argument form (`pkg.Case(x)`): a built-in
-  Kotlin construct; ends a `StateLoop` step with its again/exit case.
+  (not inline); branch lambdas may name their parameter freely. `RunTrace` walks each branch as its
+  own coroutine and places their interleaved calls (`docs/record-replay.md`).
+- `Construct` — design.md §2.5's Construct: a built-in Kotlin construct. Single-argument form
+  (`pkg.Case(x)`) wraps the value flowing in and ends a `StateLoop` step with its again/exit case;
+  with `arguments` (M6) it builds a non-generic class from several values, each a child node like
+  a `Tuple`'s (`ArticleState(post, favorite)`).
+- `Literal` — a constant step (M6): `Unit`, `42`, `"x"`; what a port call's constant argument
+  (`getSelectedTopics(Unit)`) or a loop's constant initial state reads as, so the flow doesn't feed
+  the port the previous step's value. `Unit` generates `kotlin.Unit`.
+- `Project` — design.md §2.5's Project (M6): reads one property of the value flowing in
+  (`loaded.first`); generated as its own step, `val step2 = step1.first`.
+
+Since M6 step 2 the parsers also read the forms agents write (`docs/jetnews.md`): a nested call
+`f(g(x))` is a `Passing` of `g` then `f` (`Passing.then`/`argumentStep`), any block of statements
+(`run { }`, a loop step, a race branch, a `when` arm, a multi-statement `invoke`) is a `Passing`
+whose `bindings` keep the code's own `val` names (`Passing.parseBlock`), loops keep their lambda's
+parameter name (`stateName`), `Branch` keeps its subject's name (`subjectName`) and reads an
+unbound `when (x)` (`WhenExpr.subject`). A name passed as an argument is a `Ref` step, and
+`flowing` (`actions/Flowing.kt`, run once by `ActionDefinition.parse`) drops it where it only names
+the value already flowing in, so a reach-back (`toggleFavorite(post.id)` after `showArticle(…)`)
+stays visible; race branches keep their parameter names for that (`Race.parameterNames`). A
+constant is a `Literal` step; a loop's initial state and a race's input are read the same way as a
+port call's argument. Any other argument the model
+can't read (an operator, `if`: the IR's `Opaque` keeps the calls inside it) fails the parse instead
+of being dropped.
 - `TodoStub` — placeholder generated/rendered when a slot is empty.
 
 Of design.md §2.5's full value-plumbing palette, only `Tuple` and `Ref` are implemented;

@@ -71,7 +71,7 @@ private fun check(args: List<String>): Int {
         Checker.check(project, root.toPath(), focus)
     }
     println(report.format())
-    return if (report.ok) 0 else EXIT_PROBLEMS
+    return if (report.blocks(focus)) EXIT_PROBLEMS else 0
 }
 
 private fun run(arguments: Array<String>) {

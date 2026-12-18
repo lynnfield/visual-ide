@@ -341,7 +341,7 @@ class McpServer(
         },
         Tool(
             name = "record",
-            description = "Set up recording of an Action class's runs (M5): writes two generated files into the project's tests, in the class's package: RunJournal.kt (logs every call of a wrapped Action and writes a visual-ide.journal JSON file; no library needed) and <Name>Recording.kt (<Name>Assembly with the same parameters, every port and the run recorded). In a test, build the class with <Name>Recording(journal = RunJournal(\"pkg.Name\"), ...) instead of <Name>Assembly(...), run it, then journal.writeTo(File(\"build/visual-ide/journals/<run>.journal.json\")). Read the journal back with trace_run.",
+            description = "Set up recording of an Action class's runs (M5): writes two generated files into the project's tests, in the class's package: RunJournal.kt (logs every call of a wrapped Action and writes a visual-ide.journal JSON file; no library needed) and <Name>Recording.kt (<Name>Assembly with the same parameters, every port and the run recorded; a class with no <Name>Assembly.kt is built through its own constructor, every port a parameter). In a test, build the class with <Name>Recording(journal = RunJournal(\"pkg.Name\"), ...) instead of <Name>Assembly(...), run it, then journal.writeTo(File(\"build/visual-ide/journals/<run>.journal.json\")). Read the journal back with trace_run.",
             properties = props(
                 pathProperty,
                 "class" to stringProperty("The Action class (simple name)."),
@@ -359,11 +359,8 @@ class McpServer(
                 if (found.bodyError != null || found.definition.body == null) {
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
-                val sourceDir = File(found.file.virtualFilePath).parentFile
-                val assemblyName = "$name${com.genovich.visualide.actions.ActionDefinition.ASSEMBLY_SUFFIX}"
-                if (!File(sourceDir, "$assemblyName.kt").exists()) {
-                    return@withProject toolResult("No $assemblyName.kt next to $name: the recorder wraps it. Run `generate` with write=true first.", isError = true)
-                }
+                // A class wired by hand (no <Name>Assembly) is recorded through its own constructor.
+                val constructor = !hasAssembly(found)
                 val packageName = found.file.packageFqName.asString()
                 val testDir = testDirOf(root, found, arguments.string("test_dir"))
                     ?: return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
@@ -371,14 +368,14 @@ class McpServer(
                 testDir.mkdirs()
                 val written = listOf(
                     File(testDir, "${Recording.JOURNAL_CLASS}.kt").apply { writeText(header + Recording.journalSource()) },
-                    File(testDir, "$name${Recording.SUFFIX}.kt").apply { writeText(header + Recording.generate(found.definition, packageName)) },
+                    File(testDir, "$name${Recording.SUFFIX}.kt").apply { writeText(header + Recording.generate(found.definition, packageName, constructor)) },
                 )
                 val qualifiedName = if (packageName.isEmpty()) name else "$packageName.$name"
                 toolResult(buildString {
                     append("Wrote:\n").append(written.joinToString("\n") { "  ${root.relativizeOrSelf(it.toPath())}" })
                     append("\n\nIn a test:\n")
                     append("  val journal = ${Recording.JOURNAL_CLASS}(\"$qualifiedName\")\n")
-                    append("  val action = $name${Recording.SUFFIX}(journal = journal, /* the same arguments as $assemblyName */)\n")
+                    append("  val action = $name${Recording.SUFFIX}(journal = journal, /* ${if (constructor) "every port of $name" else "the same arguments as $name${com.genovich.visualide.actions.ActionDefinition.ASSEMBLY_SUFFIX}"} */)\n")
                     append("  try { action(input) } finally { journal.writeTo(java.io.File(\"build/visual-ide/journals/<run>.journal.json\")) }\n")
                     append("Then trace_run with that journal.")
                 }, isError = false)
@@ -423,7 +420,7 @@ class McpServer(
         },
         Tool(
             name = "replay",
-            description = "Turn a recorded run (a visual-ide.journal file) into a regression test (M5): writes <Name><Run>ReplayTest.kt into the project's tests, next to RunJournal.kt, which it (re)writes too. The test builds the class through <Name>Assembly with every port answering from the recording, and fails at the first call the code makes differently (another port, another input, a missing or extra call), naming it. Use it to pin down a bug's run before fixing it, or to keep a good run as a test. Also reports whether the code as it is now still makes the run (trace_run's verdict).",
+            description = "Turn a recorded run (a visual-ide.journal file) into a regression test (M5): writes <Name><Run>ReplayTest.kt into the project's tests, next to RunJournal.kt, which it (re)writes too. The test builds the class through <Name>Assembly (or its constructor when there is none) with every port answering from the recording, and fails at the first call the code makes differently (another port, another input, a missing or extra call), naming it. Use it to pin down a bug's run before fixing it, or to keep a good run as a test. Also reports whether the code as it is now still makes the run (trace_run's verdict).",
             properties = props(
                 pathProperty,
                 "journal" to stringProperty("The journal file (absolute, or relative to the session's project directory)."),
@@ -455,7 +452,7 @@ class McpServer(
                 val packageName = found.file.packageFqName.asString()
                 val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
                 val runName = arguments.string("name")?.takeIf { it.isNotBlank() }?.let(Replay::runName) ?: Replay.runName(journalPath.fileName.toString())
-                val generated = Replay.generate(found.definition, journal, runName, source = root.relativizeOrSelf(journalPath))
+                val generated = Replay.generate(found.definition, journal, runName, source = root.relativizeOrSelf(journalPath), constructor = !hasAssembly(found), testAnnotation = testAnnotationIn(root.toFile()))
                 testDir.mkdirs()
                 val written = listOf(
                     File(testDir, "${Recording.JOURNAL_CLASS}.kt").apply { writeText(header + Recording.journalSource()) },
@@ -496,6 +493,23 @@ class McpServer(
     // ---- Plumbing ----
 
     /** Where generated test code for [found] goes: [override] (plus package folders), or its source folder under src/test/. */
+    /** Whether `<Name>Assembly.kt` sits next to the class (generated wiring), else it's wired by hand. */
+    private fun hasAssembly(found: StandaloneProject.Definition): Boolean =
+        File(File(found.file.virtualFilePath).parentFile, "${found.definition.name}${com.genovich.visualide.actions.ActionDefinition.ASSEMBLY_SUFFIX}.kt").exists()
+
+    /**
+     * The `@Test` annotation the project's tests already use (`org.junit.Test` in JetNews,
+     * `kotlin.test.Test` in the demo), read from their imports under [root]; `kotlin.test.Test` if none.
+     */
+    private fun testAnnotationIn(root: File): String {
+        val known = listOf("kotlin.test.Test", "org.junit.Test", "org.junit.jupiter.api.Test")
+        val counts = root.walkTopDown().filter { it.isFile && it.extension == "kt" && "${File.separator}test${File.separator}" in it.path }
+            .flatMap { file -> file.useLines { lines -> lines.filter { it.startsWith("import ") }.map { it.removePrefix("import ").trim() }.toList() } }
+            .filter { it in known }
+            .groupingBy { it }.eachCount()
+        return counts.maxByOrNull { it.value }?.key ?: known.first()
+    }
+
     private fun testDirOf(root: Path, found: StandaloneProject.Definition, override: String?): File? {
         val packagePath = found.file.packageFqName.asString().replace('.', File.separatorChar)
         override?.let { return root.resolve(it).toFile().resolve(packagePath) }

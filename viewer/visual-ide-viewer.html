@@ -246,8 +246,10 @@
   const TYPE_LINE = 14;
 
   const kids = (n) => n.children.map((c) => state.nodes.get(c)).filter(Boolean);
-  const isContainer = (n) => ["Passing", "Tuple", "Race", "Branch", "StateLoop", "EndlessLoop", "ScopeCall"].includes(n.kind);
-  const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple" || p.kind === "Race"); };
+  // A Construct of several values (`ArticleState(post, favorite)`) is a frame around them, like a pair.
+  const builds = (n) => n.kind === "Construct" && n.children.length > 0;
+  const isContainer = (n) => ["Passing", "Tuple", "Race", "Branch", "StateLoop", "EndlessLoop", "ScopeCall"].includes(n.kind) || builds(n);
+  const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple" || p.kind === "Race" || builds(p)); };
   const caseName = (slot) => (slot || "").replace(/^case /, "").split(".").pop();
   const LR = () => state.dir === "LR";
   const PILL = 150;  // the `when (branch)` pill
@@ -265,7 +267,7 @@
           h: (eff ? 46 : 40) + (types ? TYPE_LINE : 0) };
       }
       case "Ref": return n.size = { w: textWidth(n.label, MONO) + 38, h: 28 };
-      case "Construct": return n.size = { w: textWidth(n.label, MONO) + 62, h: 30 };
+      case "Literal": return n.size = { w: textWidth(n.label, MONO) + 28, h: 28 };
       case "Passing": {
         const cs = kids(n).map(measure);
         const f = framedPassing(n) ? PAD : 0;
@@ -274,9 +276,11 @@
         return n.size = { w: Math.max(80, ...cs.map((c) => c.w)) + 2 * f,
           h: cs.reduce((a, c) => a + c.h, 0) + GAP * Math.max(0, cs.length - 1) + 2 * f + (f ? 14 : 0) };
       }
-      case "Tuple": case "Race": {
+      case "Construct": case "Tuple": case "Race": {
+        if (n.kind === "Construct" && !builds(n)) return n.size = { w: textWidth(n.label, MONO) + 62, h: 30 };
         const cs = kids(n).map(measure);
-        const head = n.kind === "Race" ? textWidth(n.label, "600 11px system-ui") + textWidth("first to finish wins", MONO) + 40 : 0;
+        const head = n.kind === "Race" ? textWidth(n.label, "600 11px system-ui") + textWidth("first to finish wins", MONO) + 40
+          : n.kind === "Construct" ? textWidth(n.label, "600 11px system-ui") + textWidth("builds", MONO) + 40 : 0;
         if (LR()) return n.size = { w: Math.max(max(cs.map((c) => c.w)) + 2 * PAD, 130 + 2 * PAD, head),
           h: sum(cs.map((c) => c.h)) + GAP * Math.max(0, cs.length - 1) + HEAD + PAD };
         return n.size = { w: Math.max(cs.reduce((a, c) => a + c.w, 0) + GAP * Math.max(0, cs.length - 1) + 2 * PAD, head),
@@ -317,7 +321,7 @@
         cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
         break;
       }
-      case "Tuple": case "Race": {
+      case "Construct": case "Tuple": case "Race": {
         if (LR()) {
           let cy = y + HEAD;
           cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
@@ -465,7 +469,9 @@
     switch (n.kind) {
       case "Action": return drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "", null, typeLine(n));
       case "Ref": return drawLeaf(n, layers.nodes, "ref", `↖ ${n.label}`);
+      case "Literal": return drawLeaf(n, layers.nodes, "ref", n.label);
       case "Construct": {
+        if (builds(n)) { frame(n, n.label, "builds"); cs.forEach(draw); return; }
         const role = n.attrs.role;
         return drawLeaf(n, layers.nodes, role || "", `${role === "again" ? "↻" : role === "exit" ? "⏏" : ""} ${n.label}`.trim());
       }
@@ -540,7 +546,7 @@
   function drawLeaf(n, parent, cls, label, types) {
     const g = el("g", { class: `node ${cls}`, "data-id": n.id, tabindex: n.kind === "Endpoint" || n.id === "_empty" ? -1 : 0, role: "button",
       "aria-label": `${n.kind} ${n.label}` }, parent);
-    el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: n.kind === "Ref" || n.kind === "Construct" || n.kind === "Endpoint" ? n.size.h / 2 : 7 }, g);
+    el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: n.kind === "Ref" || n.kind === "Literal" || n.kind === "Construct" || n.kind === "Endpoint" ? n.size.h / 2 : 7 }, g);
     if (cls.split(" ").includes("effect")) {
       // The T-function boundary: this call leaves the logic and waits on the outside world.
       text(g, n.x + 10, n.y + n.size.h / 2, "T", "tag", "start");
@@ -798,7 +804,9 @@
     EndlessLoop: "Runs its step on a state forever: each step's result is the next state.",
     Race: "Runs every branch on the same input; the first to finish wins, the others are cancelled.",
     ScopeCall: "Runs its body inside a library scope function.",
-    Construct: "Wraps its input in a case of a sealed type.",
+    Literal: "A constant: the step's value doesn't depend on its input.",
+    Construct: "Builds a value of a class: wraps its input in one, or (framed) from several values.",
+    Project: "Reads one property of its input.",
     Todo: "An empty slot: generated as TODO().",
   };
 

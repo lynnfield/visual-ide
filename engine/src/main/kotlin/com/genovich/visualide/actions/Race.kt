@@ -4,7 +4,6 @@ import com.genovich.visualide.analysis.Expr
 import com.genovich.visualide.analysis.FunctionSignature
 import com.genovich.visualide.analysis.Lambda
 import com.genovich.visualide.analysis.TypeShape
-import com.genovich.visualide.analysis.singleReturnExpression
 import com.genovich.visualide.analysis.topLevelCall
 import com.genovich.visualide.types.TYPE_NOTHING
 
@@ -16,12 +15,17 @@ import com.genovich.visualide.types.TYPE_NOTHING
  *
  * Nothing here names a library: [kind] is inferred from the signature shape
  * `fun <I, O> f(input: I, b1: (I) -> O, b2: (I) -> O, vararg more: (I) -> O): O`. Each branch is a
- * lambda; inside it the race's input is `it` (any parameter name parses, like a port call's argument).
+ * lambda; inside it the race's input is `it` (any parameter name parses, like a port call's argument),
+ * and its body is one expression or a block of steps.
  */
 data class Race(
     val kind: RaceKind,
     val branches: List<ActionLayout?> = listOf(null, null),
+    /** Each branch lambda's parameter as written (`{ post -> … }`); missing or [BRANCH_INPUT] is the implicit `it`. */
+    val parameterNames: List<String> = emptyList(),
 ) : ActionLayout {
+
+    fun parameterName(i: Int): String = parameterNames.getOrNull(i) ?: BRANCH_INPUT
 
     override fun iterator(): Iterator<ActionLayout> = iterator {
         yield(this@Race)
@@ -31,9 +35,10 @@ data class Race(
     override fun generate(input: String): String = buildString {
         append(kind.fqName).append("(\n")
         append("    ").append(input).append(",\n")
-        branches.forEach { branch ->
-            val body = (branch?.generate(BRANCH_INPUT) ?: TodoStub.generate()).replace("\n", "\n        ")
-            append("    {\n        ").append(body).append("\n    },\n")
+        branches.forEachIndexed { i, branch ->
+            val name = parameterName(i)
+            val body = (branch?.generate(name) ?: TodoStub.generate()).replace("\n", "\n        ")
+            append("    {").append(if (name == BRANCH_INPUT) "" else " $name ->").append("\n        ").append(body).append("\n    },\n")
         }
         append(")")
     }
@@ -53,23 +58,23 @@ data class Race(
         return types.firstOrNull { it != TYPE_NOTHING } ?: TYPE_NOTHING
     }
 
-    companion object : ActionLayout.ExpressionParser<Race> {
+    companion object : ActionLayout.ExpressionParser<ActionLayout> {
         /** The branch lambdas' implicit parameter: generated branches read the race's input as `it`. */
         const val BRANCH_INPUT = "it"
 
-        override fun parse(expression: Expr): Result<Race> = runCatching {
+        override fun parse(expression: Expr): Result<ActionLayout> = runCatching {
             val call = checkNotNull(expression.topLevelCall) { "not a call expression" }
             val signature = checkNotNull(call.signature) { "callee did not resolve to a Kotlin function" }
             val kind = checkNotNull(RaceKind.of(signature)) { "${signature.fqName} is not a race shape" }
             check(call.arguments.size >= 3) { "a race takes its input and at least two branch lambdas" }
-            val branches = call.arguments.drop(1).mapIndexed { i, argument ->
-                val lambda = checkNotNull(argument as? Lambda) { "branch ${i + 1} should be a lambda" }
-                check(lambda.parameterNames.size <= 1) { "branch ${i + 1} should take the race's input only" }
-                checkNotNull(lambda.singleReturnExpression) { "branch ${i + 1}'s body should be a single expression" }
-                    .let { ActionLayout.parse(it) }
-                    .getOrThrow()
+            val lambdas = call.arguments.drop(1).mapIndexed { i, argument ->
+                checkNotNull(argument as? Lambda) { "branch ${i + 1} should be a lambda" }
+                    .also { check(it.parameterNames.size <= 1) { "branch ${i + 1} should take the race's input only" } }
             }
-            Race(kind, branches)
+            val names = lambdas.map { it.parameterNames.singleOrNull() ?: BRANCH_INPUT }
+            val race = Race(kind, lambdas.map { Passing.parseBlock(it.statements) }, names.takeIf { n -> n.any { it != BRANCH_INPUT } }.orEmpty())
+            // The race's input: a name (usually the value flowing in) runs first, like a port call's argument.
+            Passing.argumentStep(call.arguments[0])?.let { Passing.then(it, race) } ?: race
         }.recoverCatching {
             throw Exception("failed to parse ${Race::class.qualifiedName}", it)
         }

@@ -1,8 +1,8 @@
 package com.genovich.visualide.actions
 
 import com.genovich.visualide.analysis.Expr
+import com.genovich.visualide.analysis.Reference
 import com.genovich.visualide.analysis.WhenExpr
-import com.genovich.visualide.analysis.singleReturnExpression
 import com.genovich.visualide.types.TYPE_NOTHING
 
 /**
@@ -32,6 +32,8 @@ import com.genovich.visualide.types.TYPE_NOTHING
  */
 data class Branch(
     val cases: List<Case> = emptyList(),
+    /** The name the arms read the subject by: `branch` when generated, the code's own otherwise. */
+    val subjectName: String = SUBJECT_NAME,
 ) : ActionLayout {
 
     data class Case(
@@ -47,12 +49,12 @@ data class Branch(
     override fun generate(input: String): String {
         if (cases.isEmpty()) return TodoStub.generate()
         val clauseLines = cases.map { case ->
-            val body = case.body?.generate(SUBJECT_NAME) ?: TodoStub.generate()
+            val body = case.body?.generate(subjectName) ?: TodoStub.generate()
             "    is ${case.caseTypeQualifiedName} -> $body"
         } + "    else -> ${TodoStub.generate()}"
         return clauseLines.joinToString(
             separator = "\n",
-            prefix = "when (val $SUBJECT_NAME = $input) {\n",
+            prefix = "when (val $subjectName = $input) {\n",
             postfix = "\n}",
         )
     }
@@ -68,25 +70,29 @@ data class Branch(
         .firstOrNull()
         ?: TYPE_NOTHING
 
-    companion object : ActionLayout.ExpressionParser<Branch> {
+    companion object : ActionLayout.ExpressionParser<ActionLayout> {
         const val SUBJECT_NAME = "branch"
 
-        override fun parse(expression: Expr): Result<Branch> = runCatching {
-            checkNotNull(expression as? WhenExpr) { "not a when expression" }
-                .also { check(it.subjectInitializer != null) { "when subject should bind a named `val`" } }
-                .cases
+        /**
+         * `when (val x = …) { is A -> …; is B -> … }` or `when (x) { … }`. The subject's own node,
+         * when it is more than a name (`when (val loaded = load(input))`), runs first: a [Passing].
+         * Each arm is one expression or a block of steps.
+         */
+        override fun parse(expression: Expr): Result<ActionLayout> = runCatching {
+            val whenExpr = checkNotNull(expression as? WhenExpr) { "not a when expression" }
+            val subject = checkNotNull(whenExpr.subjectInitializer ?: whenExpr.subject) { "when should have a subject" }
+            val subjectName = whenExpr.subjectName
+                ?: (subject as? Reference)?.resolvedName
+                ?: SUBJECT_NAME
+            val branch = whenExpr.cases
                 // The trailing `else -> TODO(...)` arm is regenerated boilerplate (see the class
                 // KDoc's "Exhaustiveness note"), not modeled data — its caseValues are empty, so
                 // it has no resolvable `is Type`; drop it rather than failing the whole parse.
                 .filter { it.caseTypeQualifiedName != null }
                 .also { check(it.isNotEmpty()) { "when should have at least one case" } }
-                .map { case ->
-                    val caseType = checkNotNull(case.caseTypeQualifiedName) { "case should have a resolvable `is` type: ${case.sourceText}" }
-                    val body = checkNotNull(case.singleReturnExpression) { "case body should be a single expression: ${case.sourceText}" }
-                        .let { checkNotNull(ActionLayout.parse(it).getOrThrow()) { "failed to convert case body to an ActionLayout" } }
-                    Case(caseType, body)
-                }
-                .let { Branch(it) }
+                .map { case -> Case(case.caseTypeQualifiedName!!, Passing.parseBlock(case.statements)) }
+                .let { Branch(it, subjectName) }
+            Passing.argumentStep(subject)?.let { Passing.then(it, branch) } ?: branch
         }.recoverCatching {
             throw Exception("failed to parse ${Branch::class.qualifiedName}", it)
         }

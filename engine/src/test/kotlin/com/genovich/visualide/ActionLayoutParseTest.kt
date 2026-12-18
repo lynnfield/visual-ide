@@ -2,6 +2,7 @@ package com.genovich.visualide
 
 import com.genovich.visualide.actions.Action
 import com.genovich.visualide.actions.ActionLayout
+import com.genovich.visualide.actions.flowing
 import com.genovich.visualide.actions.Passing
 import com.genovich.visualide.actions.ScopeCall
 import com.genovich.visualide.analysis.Call
@@ -70,7 +71,7 @@ class ActionLayoutParseTest {
         }
         val executor = Executors.newSingleThreadExecutor()
         try {
-            val parsed = executor.submit<ActionLayout?> { ActionLayout.parse(expr).getOrThrow() }
+            val parsed = executor.submit<ActionLayout?> { ActionLayout.parse(expr).getOrThrow()?.flowing("input") }
                 .get(30, TimeUnit.SECONDS)
             assertThat(parsed).isEqualTo(expected)
         } finally {
@@ -80,7 +81,7 @@ class ActionLayoutParseTest {
 
     @Test
     fun passingMatchesTheKotlinFqNameNotTheJvmFacade() {
-        assertThat(ActionLayout.parse(run(port("a", "input"))).getOrThrow())
+        assertThat(ActionLayout.parse(run(port("a", "input"))).getOrThrow()?.flowing("input"))
             .isEqualTo(Passing(listOf(Action("a"))))
 
         val facadeNamed = run(port("a", "input")).copy(resolvedQualifiedName = "kotlin.StandardKt.run")
@@ -99,7 +100,7 @@ class ActionLayoutParseTest {
         )
         val expected = ScopeCall(WHILE_ACTIVE, Action("a"))
 
-        assertThat(ActionLayout.parse(qualified).getOrThrow()).isEqualTo(expected)
-        assertThat(ActionLayout.parse(imported).getOrThrow()).isEqualTo(expected)
+        assertThat(ActionLayout.parse(qualified).getOrThrow()?.flowing("input")).isEqualTo(expected)
+        assertThat(ActionLayout.parse(imported).getOrThrow()?.flowing("input")).isEqualTo(expected)
     }
 }
