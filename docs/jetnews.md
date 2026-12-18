@@ -179,3 +179,36 @@ What it took: constants as `Literal` steps (the first trace diverged at call #0 
 `@Test`, rebuilding sets, maps and data classes, unused type variables dropped from `<Name>Recording`,
 and races in `RunTrace` and `RunReplay`.
 
+
+## Step 4: Claude writes a feature with the plugin
+
+The feature is upstream's next behaviour change after step 2, `f75013e6`: the screen the user is
+on (Home, an article, Interests) survives process death. A fresh headless `claude -p` on a Mac,
+with the plugin (engine 0.3.1) installed for a JetNews worktree only, got the feature and "write it
+the functions-based way with the visual-ide plugin". The operator only watched.
+Result: lynnfield/compose-samples#6.
+
+| Measure (from the M6 plan) | Result |
+|---|---|
+| Coverage | 22 of 22 Action classes read: 11 flows, 11 leaves (4 new flows: `HomeFeature`, `InterestsFeature`, `InterestsScreen`, `RememberScreen`; 2 new leaves: `SaveScreen`, `RestoreScreen`) |
+| Authoring friction | 9 min, 96 turns, $3.80; 0 interventions. Hook: 29 runs on `.kt` edits, 5 blocks, all compiler errors from half-done refactors, no shape error. 9 Bash permission denials worked around |
+| Tools used | `functions-based` skill once; `parse` ×6, `check` ×3, `palette`, `flow_diff`, `show_flow` once each |
+| Tests | 51 → 60 written by Claude (it planted a failing restore itself to show its tests can fail), 62 with the operator's replay |
+| Review | Yes, from `flow_diff` against the base and the flow view first: `JetNews` gains `restoreScreen` before its race, the two branches take the restored `Screen`. Code read second, for the two decisions the flow can't show (dropping the `OnDemandFeature` library; a separate `JetNewsUiState.Article` case for a restored article) |
+| Safety net | A restore onto an article recorded (2 calls) and replayed; planting "a restored article is ignored" fails the replay at call #0, and `trace_run` diverges at the same step |
+| Cost against Decompose | Not measured: the Decompose twin doesn't have this feature yet |
+
+### What the run found in the plugin, and the fixes (engine 0.3.2)
+
+- `show_flow`, `flow_diff` and `trace_run` returned the whole graph as `structuredContent` (JetNews:
+  ~75k characters). Claude Code hands that to the model, over the tool-result limit, so Claude got a
+  "saved to file" notice and read it with `jq`. Now the graph goes only to a host that says in
+  `initialize` that it draws MCP Apps (`capabilities.extensions["io.modelcontextprotocol/ui"]`);
+  other hosts get the text and the HTML file's path.
+- `parse` (and `generate`, `record`) took only a simple class name; a fully qualified one now works.
+- `visual-ide-engine --help` took `--help` as a project path and printed a stack trace; it prints
+  usage now, and an unknown option says so.
+- The hook didn't catch a compiler error in `MainActivity.kt`, which isn't functions-based (Gradle
+  did). The edited file is now compiled whether or not it uses `com.genovich.components`.
+- Not fixed: `PostToolUse` hooks don't show in `claude -p`'s stream-json (only in the session
+  transcript); `show_flow` has no diagram to show in a headless run, only the HTML file.
