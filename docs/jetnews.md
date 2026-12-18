@@ -161,7 +161,9 @@ edit, `ShowInterests` with its port call moved into a `val`, passed the hook, an
 Hook runs: 7, rejections caused by the edit itself: 2 (the callers of a changed port type, which
 the compiler half of the hook caught; no shape rejection). The hook still exits 2 while *any* file
 in the project has a problem, so until the last flow was fixed every edit was "rejected" for the
-others: it should block only on the edited file and report the rest.
+others. Fixed here: with `--focus` the check now exits 3 only for a problem in the edited file or a
+compiler error anywhere (an edit breaks its callers), and stays quiet about other files' shape
+problems.
 
 Still approximate: a constant argument (`reload(Unit)`) regenerates as the value flowing in
 (`reload(it)`), and `LoadInterests` shows as one leaf rather than three parallel loads (an "all"

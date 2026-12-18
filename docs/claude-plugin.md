@@ -65,7 +65,8 @@ file (`*.gradle(.kts)`, `gradle.properties`, `*.versions.toml`) changes or a cac
    show false errors.
 
 CLI: `visual-ide-engine mcp`, `visual-ide-engine check [--focus <file>] <path>` (exit 3 on
-problems), `--version`, plus M2's report and `--graph`.
+problems; with `--focus`, only on a problem in that file or a compiler error anywhere, since
+another file's shape problem isn't the edit's, M6), `--version`, plus M2's report and `--graph`.
 
 ## Verification
 

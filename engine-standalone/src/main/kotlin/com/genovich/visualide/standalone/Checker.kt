@@ -67,6 +67,16 @@ object Checker {
     ) {
         val ok: Boolean get() = problems.isEmpty()
 
+        /**
+         * Whether an edit of [focus] should be sent back: a problem in that file, or a compiler
+         * error anywhere (an edit breaks its callers' build). Another file's shape problem isn't
+         * the edit's: it was reported when that file was edited. With no focus, any problem.
+         */
+        fun blocks(focus: Path?): Boolean {
+            val focused = focus?.toAbsolutePath()?.normalize() ?: return !ok
+            return problems.any { it.path == focused || it.kind == Kind.COMPILER }
+        }
+
         fun format(): String = buildString {
             val shown = { path: Path -> if (path.startsWith(root)) root.relativize(path).toString() else path.toString() }
             if (ok) {

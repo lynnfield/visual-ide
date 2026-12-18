@@ -178,6 +178,13 @@ class CheckerTest {
     }
 
     @Test
+    fun `an edit is sent back for its own file's problems, not another file's shape problems`() {
+        assertThat(report.blocks(null)).isTrue()
+        assertThat(report.blocks(File(specimens, "AgentNatural.kt").toPath())).isTrue()
+        assertThat(report.blocks(File(GuessGameHeadlessTest.repoRoot, "demo/GuessGameDemo/src/main/kotlin/specimen/GuessGame.kt").toPath())).isFalse()
+    }
+
+    @Test
     fun `the report reads as file, line, column, kind and message`() {
         assertThat(report.format().lines().first()).isEqualTo("7 problems (0 compiler, 7 shape):")
         assertThat(report.format())
