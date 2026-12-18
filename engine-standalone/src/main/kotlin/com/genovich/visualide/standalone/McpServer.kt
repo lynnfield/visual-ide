@@ -77,6 +77,7 @@ class McpServer(
         val params = message["params"] as? JsonObject ?: JsonObject(emptyMap())
         return when (method) {
             "initialize" -> result(id, buildJsonObject {
+                hostDrawsApps = supportsApps(params)
                 val requested = params["protocolVersion"]?.jsonPrimitive?.contentOrNull
                 put("protocolVersion", requested?.takeIf { it in SUPPORTED_PROTOCOLS } ?: SUPPORTED_PROTOCOLS.first())
                 putJsonObject("capabilities") {
@@ -196,10 +197,10 @@ class McpServer(
         Tool(
             name = "parse",
             description = "Show what the diagram engine reads from each Action class: its ports (dependencies) with their Action<In, Out> types (as the class declares them, inferred where it leaves them open), which ports are T-functions (UI boundaries, from <Name>Assembly.kt), drift, and the body as a node outline (StateLoop, Passing, Action, Branch, ...). Use it to confirm a class reads the way you meant.",
-            properties = props(pathProperty, "class" to stringProperty("Only this Action class (simple name).")),
+            properties = props(pathProperty, "class" to stringProperty("Only this Action class (its simple or fully qualified name).")),
         ) { arguments ->
             withProject(arguments) { root, project ->
-                val only = arguments.string("class")
+                val only = arguments.string("class")?.let(::simpleClassName)
                 val summaries = Checker.check(project, root).definitions.filter { only == null || it.name == only }
                 if (summaries.isEmpty()) return@withProject toolResult("No Action class${only?.let { " named $it" } ?: ""} found under $root.", isError = only != null)
                 toolResult(summaries.joinToString("\n\n") { summary ->
@@ -235,7 +236,7 @@ class McpServer(
             description = "Generate the canonical code for an Action class from its parsed body: the class itself (fully qualified, structural type parameters), its <Name>Assembly function (wiring; T-function ports default to Show(uiStateFlow.<port>Flow)) and its <Name>UiStateFlow projection. With write=true, writes <Name>Assembly.kt and <Name>UiStateFlow.kt next to the class (never the class file itself). Types are structural (Input, T1..Tn) until real port types land, so the assembly matches classes declared with type parameters in that form.",
             properties = props(
                 pathProperty,
-                "class" to stringProperty("The Action class (simple name)."),
+                "class" to stringProperty("The Action class (its simple or fully qualified name)."),
                 "t_functions" to buildJsonObject {
                     put("type", "array")
                     putJsonObject("items") { put("type", "string") }
@@ -249,7 +250,7 @@ class McpServer(
             required = listOf("class"),
         ) { arguments ->
             withProject(arguments) { _, project ->
-                val name = arguments.string("class")!!
+                val name = simpleClassName(arguments.string("class")!!)
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name.", isError = true)
                 if (found.leaf) {
@@ -305,7 +306,7 @@ class McpServer(
                     "Wrote ${file.path} (${graph.definitions.size} Action ${if (graph.definitions.size == 1) "class" else "classes"}: ${graph.definitions.joinToString { it.name }}). Open it in a browser: file://${file.path}",
                     isError = false,
                     // What the MCP App draws: the viewer reads the graph from structuredContent.
-                    structured = json.parseToJsonElement(GraphJson.write(graph)).jsonObject,
+                    structured = drawable { GraphJson.write(graph) },
                 )
             }
         },
@@ -332,7 +333,7 @@ class McpServer(
                     toolResult(
                         diff.format(base),
                         isError = false,
-                        structured = json.parseToJsonElement(GraphJson.write(diff.annotate(now))).jsonObject,
+                        structured = drawable { GraphJson.write(diff.annotate(now)) },
                     )
                 } finally {
                     scratch.toFile().deleteRecursively()
@@ -344,13 +345,13 @@ class McpServer(
             description = "Set up recording of an Action class's runs (M5): writes two generated files into the project's tests, in the class's package: RunJournal.kt (logs every call of a wrapped Action and writes a visual-ide.journal JSON file; no library needed) and <Name>Recording.kt (<Name>Assembly with the same parameters, every port and the run recorded; a class with no <Name>Assembly.kt is built through its own constructor, every port a parameter). In a test, build the class with <Name>Recording(journal = RunJournal(\"pkg.Name\"), ...) instead of <Name>Assembly(...), run it, then journal.writeTo(File(\"build/visual-ide/journals/<run>.journal.json\")). Read the journal back with trace_run.",
             properties = props(
                 pathProperty,
-                "class" to stringProperty("The Action class (simple name)."),
+                "class" to stringProperty("The Action class (its simple or fully qualified name)."),
                 "test_dir" to stringProperty("The test source directory to write into (its package folders are added). Defaults to the class's source root with src/main/ replaced by src/test/."),
             ),
             required = listOf("class"),
         ) { arguments ->
             withProject(arguments) { root, project ->
-                val name = arguments.string("class")!!
+                val name = simpleClassName(arguments.string("class")!!)
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name.", isError = true)
                 if (found.leaf) {
@@ -414,7 +415,7 @@ class McpServer(
                 toolResult(
                     trace.format() + "\n\nThe run drawn on the flow: file://${file.path}",
                     isError = false,
-                    structured = json.parseToJsonElement(GraphJson.write(graph)).jsonObject,
+                    structured = drawable { GraphJson.write(graph) },
                 )
             }
         },
@@ -529,6 +530,20 @@ class McpServer(
         return openProject(root).use { project -> block(root.toPath(), project) }
     }
 
+    /**
+     * Whether the host draws MCP Apps, as its `initialize` says (`capabilities.extensions`). A host
+     * that doesn't gets no graph in `structuredContent`: Claude Code hands it to the model, and a
+     * real app's graph (JetNews: ~75k characters) is more than a tool result may hold.
+     */
+    private var hostDrawsApps = false
+
+    private fun supportsApps(params: JsonObject): Boolean =
+        ((params["capabilities"] as? JsonObject)?.get("extensions") as? JsonObject)?.containsKey(MCP_APPS_EXTENSION) == true
+
+    /** [graph] as `structuredContent` for an MCP App to draw, or nothing when the host draws none. */
+    private fun drawable(graph: () -> String): JsonObject? =
+        if (hostDrawsApps) json.parseToJsonElement(graph()).jsonObject else null
+
     private fun toolResult(text: String, isError: Boolean, structured: JsonObject? = null) = buildJsonObject {
         putJsonArray("content") { add(buildJsonObject { put("type", "text"); put("text", text) }) }
         structured?.let { put("structuredContent", it) }
@@ -605,3 +620,6 @@ object Viewer {
             .replace("<title>Visual IDE flow viewer</title>", "<title>${graph.definitions.joinToString { it.name }} · Visual IDE</title>")
     }
 }
+
+/** A class name as the tools match it: `com.example.Foo` and `Foo` both name `Foo`. */
+internal fun simpleClassName(name: String): String = name.trim().substringAfterLast('.')

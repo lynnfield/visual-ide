@@ -111,6 +111,8 @@ class CheckerTest {
             File(specimens, "AgentNatural.kt").writeText(agentNatural)
             File(specimens, "InfixTo.kt").writeText(infixTo)
             File(specimens, "SkippedInput.kt").writeText(skippedInput)
+            // Not functions-based (no com.genovich.components), like an Activity that wires the assembly.
+            File(specimens, "Wiring.kt").writeText("package specimen\n\nfun wiring(): Int = notThere()\n")
             val repoRoot = GuessGameHeadlessTest.repoRoot
             project = StandaloneProject.open(
                 sourceRoots = listOf(
@@ -182,6 +184,17 @@ class CheckerTest {
         assertThat(report.blocks(null)).isTrue()
         assertThat(report.blocks(File(specimens, "AgentNatural.kt").toPath())).isTrue()
         assertThat(report.blocks(File(GuessGameHeadlessTest.repoRoot, "demo/GuessGameDemo/src/main/kotlin/specimen/GuessGame.kt").toPath())).isFalse()
+    }
+
+    @Test
+    fun `an edited file is compiled even when it isn't functions-based`() {
+        assertThat(problemsIn("Wiring.kt")).describedAs("not edited: not checked").isEmpty()
+        val wiring = File(specimens, "Wiring.kt").toPath()
+        val edited = Checker.check(project, GuessGameHeadlessTest.repoRoot.toPath(), focus = wiring)
+        val problem = edited.problems.single { it.path.fileName.toString() == "Wiring.kt" }
+        assertThat(problem.kind).isEqualTo(Checker.Kind.COMPILER)
+        assertThat(problem.message).contains("notThere")
+        assertThat(edited.blocks(wiring)).isTrue()
     }
 
     @Test

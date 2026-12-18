@@ -26,13 +26,30 @@ const val EXIT_PROBLEMS = 3
  * - `visual-ide-engine --graph <gradle project dir> [extra source root …]` prints the graph JSON
  *   (`docs/graph-json.md`) instead: what the standalone viewer (`viewer/`) shows.
  */
+private val USAGE = """
+    |visual-ide-engine $VERSION
+    |
+    |Usage:
+    |  visual-ide-engine <gradle project dir> [extra source root …]          what the engine reads: each Action class's flow, ports, T-functions, compiler errors, palette
+    |  visual-ide-engine --graph <gradle project dir> [extra source root …]  the same as graph JSON (visual-ide.graph v1)
+    |  visual-ide-engine check [--focus <file>] <path>                       the edit hook's check; exits $EXIT_PROBLEMS when it finds problems
+    |  visual-ide-engine mcp                                                 the Claude plugin's MCP server on stdio
+    |  visual-ide-engine --version
+""".trimMargin()
+
 fun main(args: Array<String>) {
     val status = try {
         when (args.firstOrNull()) {
             "--version" -> println(VERSION).let { 0 }
+            "--help", "-h", null -> println(USAGE).let { 0 }
             "mcp" -> mcp()
             "check" -> check(args.drop(1))
-            else -> run(args).let { 0 }
+            else -> if (args[0].startsWith("-") && args[0] != "--graph") {
+                System.err.println("Unknown option ${args[0]}.\n\n$USAGE")
+                2
+            } else {
+                run(args).let { 0 }
+            }
         }
     } catch (t: Throwable) {
         t.printStackTrace()

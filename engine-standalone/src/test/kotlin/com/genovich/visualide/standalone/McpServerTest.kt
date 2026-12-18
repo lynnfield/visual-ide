@@ -46,6 +46,10 @@ class McpServerTest {
         return output.toString(Charsets.UTF_8).lines().filter { it.isNotBlank() }.map { Json.parseToJsonElement(it).jsonObject }
     }
 
+    /** An `initialize` from a host that draws MCP Apps: only such a host gets the graph in `structuredContent`. */
+    private val initializeWithApps =
+        """{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}},"clientInfo":{"name":"test","version":"0"}}}"""
+
     private fun call(id: Int, tool: String, arguments: String = "{}") =
         """{"jsonrpc":"2.0","id":$id,"method":"tools/call","params":{"name":"$tool","arguments":$arguments}}"""
 
@@ -119,7 +123,7 @@ class McpServerTest {
         val project = demoCopy()
         val responses = serve(
             project,
-            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}""",
+            initializeWithApps,
             """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""",
             """{"jsonrpc":"2.0","id":3,"method":"resources/list"}""",
             """{"jsonrpc":"2.0","id":4,"method":"resources/read","params":{"uri":"ui://visual-ide/flow"}}""",
@@ -157,6 +161,36 @@ class McpServerTest {
         assertThat(responses[5]["error"]!!.jsonObject["code"]!!.jsonPrimitive.content).isEqualTo("-32002")
     }
 
+    @Test
+    fun `a host that draws no MCP Apps gets the text, not the graph`() {
+        val project = demoCopy()
+        val (_, shown, run) = serve(
+            project,
+            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}""",
+            call(2, "show_flow"),
+            call(3, "trace_run", """{"journal":"journals/win.journal.json"}"""),
+        )
+        listOf(shown, run).forEach { response ->
+            assertThat(response.isError()).isFalse()
+            assertThat(response["result"]!!.jsonObject).doesNotContainKey("structuredContent")
+        }
+        assertThat(shown.text()).startsWith("Wrote ").contains("flow.html")
+        assertThat(File(project, "build/visual-ide/flow.html").readText()).contains("GuessGame")
+    }
+
+    @Test
+    fun `tools take a class by its fully qualified name too`() {
+        val project = demoCopy()
+        val (parsed, missing) = serve(
+            project,
+            call(1, "parse", """{"class":"specimen.GuessGame"}"""),
+            call(2, "parse", """{"class":"specimen.Nope"}"""),
+        )
+        assertThat(parsed.isError()).isFalse()
+        assertThat(parsed.text()).startsWith("class GuessGame (")
+        assertThat(missing.isError()).isTrue()
+    }
+
     private fun git(dir: File, vararg args: String) {
         val process = ProcessBuilder(listOf("git", "-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false") + args)
             .directory(dir).redirectErrorStream(true).start()
@@ -189,10 +223,11 @@ class McpServerTest {
 
         val (explicit, changed, missing) = serve(
             project,
+            initializeWithApps,
             call(1, "flow_diff", """{"base":"HEAD"}"""),
             call(2, "flow_diff"),
             call(3, "flow_diff", """{"base":"nope"}"""),
-        ).let { Triple(it[0], it[1], it[2]) }
+        ).let { Triple(it[1], it[2], it[3]) }
         assertThat(explicit.text()).describedAs("base defaults to HEAD").isEqualTo(changed.text())
         assertThat(changed.text())
             .startsWith("Flow changes since HEAD:")
@@ -226,8 +261,9 @@ class McpServerTest {
     @Test
     fun `trace_run places the demo's recorded win on the flow, and finds where a change breaks it`() {
         val project = demoCopy()
-        val (win, missing) = serve(
+        val (_, win, missing) = serve(
             project,
+            initializeWithApps,
             call(1, "trace_run", """{"journal":"journals/win.journal.json"}"""),
             call(2, "trace_run", """{"journal":"journals/nope.json"}"""),
         )

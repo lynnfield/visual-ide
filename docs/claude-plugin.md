@@ -27,7 +27,7 @@ gives Claude the engine's view of the code. The flow view is the standalone view
 | `palette` | The node kinds the classpath offers (`whileActive`, `updateLoopUntil` with its again/exit constructors). |
 | `generate` | The canonical class, `<Name>Assembly.kt` and `<Name>UiStateFlow.kt`; `t_functions` overrides which ports are T-functions; `write: true` writes the two companion files next to the class, never the class itself. |
 | `graph` | `visual-ide.graph` v1 JSON (`docs/graph-json.md`). |
-| `show_flow` | An MCP App (M4): its descriptor links `ui://visual-ide/flow` (`_meta.ui.resourceUri`, plus the older `_meta["ui/resourceUri"]`), and its result carries the graph as `structuredContent`, which the viewer draws in the conversation. It also writes `<project>/build/visual-ide/flow.html` (the viewer with the graph embedded) and returns its path, for hosts without MCP Apps. |
+| `show_flow` | An MCP App (M4): its descriptor links `ui://visual-ide/flow` (`_meta.ui.resourceUri`, plus the older `_meta["ui/resourceUri"]`), and its result carries the graph as `structuredContent`, which the viewer draws in the conversation, for a host that declares MCP Apps in `initialize` (`capabilities.extensions["io.modelcontextprotocol/ui"]`); other hosts get only the text, since Claude Code hands `structuredContent` to the model and a real app's graph is too big for a tool result (M6). It also writes `<project>/build/visual-ide/flow.html` (the viewer with the graph embedded) and returns its path, for hosts without MCP Apps. |
 | `flow_diff` | M4: the flow now against a git revision (`base`, default `HEAD`; `docs/flow-diff.md`). Text: definitions, ports and steps added, removed or changed. Also an MCP App: the new flow with the changes marked. |
 | `record` | M5: writes the generated recorder (`RunJournal.kt`, `<Name>Recording.kt`) into the project's tests, so a test records a run as a journal (`docs/record-replay.md`). |
 | `trace_run` | M5: a recorded run (`journal`, a `visual-ide.journal` file) placed on its class's flow: the node behind each recorded call, the T-function values, and whether it finished, stopped waiting at a T-function, or diverges from the code as it is now (`docs/record-replay.md`). Also an MCP App: the flow with the run drawn on it, and `build/visual-ide/run.html`. |
@@ -66,7 +66,7 @@ file (`*.gradle(.kts)`, `gradle.properties`, `*.versions.toml`) changes or a cac
 
 CLI: `visual-ide-engine mcp`, `visual-ide-engine check [--focus <file>] <path>` (exit 3 on
 problems; with `--focus`, only on a problem in that file or a compiler error anywhere, since
-another file's shape problem isn't the edit's, M6), `--version`, plus M2's report and `--graph`.
+another file's shape problem isn't the edit's, M6; the focused file is compiled even when it isn't functions-based), `--version`, `--help`, plus M2's report and `--graph`.
 
 ## Verification
 

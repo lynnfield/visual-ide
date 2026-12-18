@@ -101,7 +101,11 @@ object Checker {
 
     fun check(project: StandaloneProject, root: Path, focus: Path? = null): Report {
         val files = project.files.filter { isFunctionsBased(it) }
-        val compilerProblems = files.flatMap { file ->
+        val focused = focus?.toAbsolutePath()?.normalize()
+        // The edited file is compiled too, functions-based or not: an edit of the Activity that wires
+        // the assembly breaks the build as surely as one of an Action class.
+        val compiled = files + project.files.filter { pathOf(it) == focused && it !in files }
+        val compilerProblems = compiled.flatMap { file ->
             project.compilerDiagnostics(file).map { diagnostic ->
                 val (line, column) = lineColumn(file.text, diagnostic.offset)
                 Problem(pathOf(file), line, column, Kind.COMPILER, "${diagnostic.message} [${diagnostic.factoryName}]")
@@ -112,7 +116,6 @@ object Checker {
             definition.bodyError?.let { shapeProblems(definition.file, definition.declaration, it) }
                 ?: inputProblems(definition.file, definition.declaration)
         }
-        val focused = focus?.toAbsolutePath()?.normalize()
         // Where the compiler already objects, the parsers' reasons are mostly "did not resolve": noise.
         val withCompilerErrors = compilerProblems.mapTo(HashSet()) { it.path }
         val problems = (compilerProblems + shapeProblems.map { if (it.path in withCompilerErrors) it.copy(details = emptyList()) else it })
