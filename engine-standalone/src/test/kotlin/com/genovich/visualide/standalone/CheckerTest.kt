@@ -104,6 +104,26 @@ class CheckerTest {
             }
         """.trimIndent()
 
+        /** A constant argument after other steps (JetNews's `ThenRemember`): a `Literal` step, nothing skipped. */
+        private val constantArgument = """
+            package specimen
+
+            import com.genovich.components.Action
+
+            class ConstantArgument<Input, T1>(
+                val askGuess: Action<Input, T1>,
+                val tick: Action<Unit, Unit>,
+            ) : Action<Input, T1>() {
+                override suspend operator fun invoke(input: Input): T1 =
+                    run {
+                        val step1 = askGuess(input)
+                        val step2 = tick(Unit)
+                        val step3 = step1
+                        step3
+                    }
+            }
+        """.trimIndent()
+
         @BeforeClass
         @JvmStatic
         fun open() {
@@ -111,6 +131,7 @@ class CheckerTest {
             File(specimens, "AgentNatural.kt").writeText(agentNatural)
             File(specimens, "InfixTo.kt").writeText(infixTo)
             File(specimens, "SkippedInput.kt").writeText(skippedInput)
+            File(specimens, "ConstantArgument.kt").writeText(constantArgument)
             // Not functions-based (no com.genovich.components), like an Activity that wires the assembly.
             File(specimens, "Wiring.kt").writeText("package specimen\n\nfun wiring(): Int = notThere()\n")
             val repoRoot = GuessGameHeadlessTest.repoRoot
@@ -177,6 +198,12 @@ class CheckerTest {
             "17:37 this step reads `step2` (the previous step's value), not `step1`: each step takes the value before it. " +
                 "To pass `step1`, re-read it as a step of its own just before this one (`val stepN = step1`).",
         )
+    }
+
+    @Test
+    fun `a constant argument is not a skipped input`() {
+        assertThat(report.definitions.single { it.name == "ConstantArgument" }.parsed).isTrue()
+        assertThat(problemsIn("ConstantArgument.kt")).isEmpty()
     }
 
     @Test

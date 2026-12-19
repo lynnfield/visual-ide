@@ -271,7 +271,7 @@ object Checker {
                 statements.filterIsInstance<KtProperty>().forEach { step ->
                     val initializer = step.initializer
                     val argument = initializer?.let { inputArgumentOf(it) }
-                    if (previous != null && argument != null && argument.text != previous) {
+                    if (previous != null && argument != null && argument.text != previous && !isConstant(argument)) {
                         problems += argument.textOffset to
                             "this step reads `$previous` (the previous step's value), not `${argument.text}`: each step takes the value before it. " +
                             "To pass `${argument.text}`, re-read it as a step of its own just before this one (`val stepN = ${argument.text}`)."
@@ -284,6 +284,12 @@ object Checker {
             Problem(pathOf(file), line, column, Kind.SHAPE, message)
         }
     }
+
+    /** A constant argument (`Unit`, `42`, `"x"`) is its own `Literal` step, not a read of another value (M6). */
+    private fun isConstant(argument: org.jetbrains.kotlin.psi.KtExpression): Boolean =
+        argument is org.jetbrains.kotlin.psi.KtConstantExpression ||
+            argument is org.jetbrains.kotlin.psi.KtStringTemplateExpression && !argument.hasInterpolation() ||
+            argument.text == "Unit" || argument.text == "kotlin.Unit"
 
     /** The argument that the model treats as the step's input, when the step has one. */
     private fun inputArgumentOf(initializer: org.jetbrains.kotlin.psi.KtExpression): org.jetbrains.kotlin.psi.KtExpression? {
