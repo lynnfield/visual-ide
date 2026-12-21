@@ -24,9 +24,9 @@ Each copy plays in a terminal, with 42 as the secret: `build/install/guess-game/
 In `live/`:
 
 1. `Show me the flow of GuessGame.`
-2. `Give the player a hint after three wrong guesses.`
-3. `Drop the compare port and compare the numbers with an if inside GuessGame.` The hook sends it back.
-4. `What did that change in the flow?`
+2. `Give the player a hint after three wrong guesses. Wire it into Main and add a test.`
+3. `What did that change in the flow?`
+4. `Drop the compare port and compare the numbers with an if inside GuessGame.` The hook sends it back.
 
 In `cleanup/`:
 
