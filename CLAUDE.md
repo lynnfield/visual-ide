@@ -12,7 +12,8 @@ Output` functional object carrying its dependencies in its constructor).
 
 Read `docs/design.md` first — it is the authoritative architecture spec (core model, operator
 catalog, diagram↔code round-trip contract, two-file `fn:`/`asm:` generation scheme, decisions log
-D1–D17, and the rung-by-rung implementation ladder in §6). The root `README.md` is a
+D1–D17, and the rung-by-rung implementation ladder in §6). The root `README.md` is
+the newcomer's introduction and install guide for the Claude plugin. `docs/devlog.md` is a
 chronological dev diary/stream-of-consciousness, not documentation — don't treat it as a spec, but
 it's useful for *why* a given piece of code looks the way it does.
 
@@ -131,7 +132,7 @@ This is a Kotlin Multiplatform Gradle project; the modules with real work in the
   which generated classes carry but components 0.2.0 doesn't publish yet. The plugin tests attach
   its jar; `demo/GuessGameDemo` compiles its source.
 - **`composeApp/`, `shared/`, `server/`** — leftover scaffolding from the KMP project template
-  used to bootstrap the repo before the decision to pivot to an IntelliJ plugin (see README.md).
+  used to bootstrap the repo before the decision to pivot to an IntelliJ plugin (see docs/devlog.md).
   Not part of the active product; don't extend these unless specifically asked to.
 
 ## Git workflow
