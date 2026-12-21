@@ -80,6 +80,19 @@ jobs:
         working-directory: demo/GuessGameDemo
         run: ./gradlew test --console=plain
 
+      # The talk's demo (demo/talk): every copy builds, passes its test and is in shape, and the
+      # planted bug is only visible as a flow: the recorded run diverges.
+      - name: Prepare the talk's demo
+        run: |
+          demo/talk/prepare /tmp/guess-game-talk
+          for copy in live cleanup hint; do claude-plugin/scripts/engine check "/tmp/guess-game-talk/$copy"; done
+          mcp() { printf '%s\n' \
+            '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}' \
+            '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"trace_run","arguments":{"path":"/tmp/guess-game-talk/'"$1"'","journal":"/tmp/guess-game-talk/'"$1"'/journals/win.journal.json"}}}' \
+            | claude-plugin/scripts/engine mcp; }
+          mcp live | grep -q 'Finished: the flow returned'
+          mcp cleanup | grep -q 'DIVERGED at 0.0.0'
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4

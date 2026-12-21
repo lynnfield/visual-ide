@@ -58,7 +58,12 @@ data class ActionDefinition(
         // a real type (design.md §2.5) — see ActionLayout.inferType's `scope` parameter.
         val scope = mutableMapOf(INPUT_PARAM_NAME to inputType)
         val inferredOutput = body?.inferType(inputType, fresh, ports, scope, observe) ?: TYPE_NOTHING
-        return Signature(typeParameters, ports, declared?.outputType ?: inferredOutput, inputType)
+        val outputType = declared?.outputType ?: inferredOutput
+        if (declared == null) return Signature(typeParameters, ports, outputType, inputType)
+        // A variable minted inside the body (a property read's type, see [Project]) that no port, input
+        // or output mentions isn't a parameter of the class: the class as written doesn't declare it.
+        val used = identifiersIn(ports.values.flatMap { listOf(it.first, it.second) } + inputType + outputType)
+        return Signature(typeParameters.filter { it in declared.typeParameters || it in used }, ports, outputType, inputType)
     }
 
     @OptIn(ExperimentalUuidApi::class)
@@ -206,14 +211,17 @@ data class ActionDefinition(
         signature: Signature,
         tFunctionPortNames: Collection<String>,
     ): List<String> {
-        // A type parameter is used when it appears as a name of its own in a port's types, also
-        // nested (`kotlin.Pair<Input, T1>`): an identifier not preceded by `.` (so `kotlin.Int`
-        // doesn't make `Int` a use).
-        val used = tFunctionPortNames
-            .flatMap { signature.ports.getValue(it).toList() }
-            .flatMapTo(mutableSetOf()) { type -> TYPE_NAME.findAll(type).map { it.value } }
+        val used = identifiersIn(tFunctionPortNames.flatMap { signature.ports.getValue(it).toList() })
         return signature.typeParameters.filter { it in used }
     }
+
+    /**
+     * The type names used in [types]. A type parameter is used when it appears as a name of its own,
+     * also nested (`kotlin.Pair<Input, T1>`): an identifier not preceded by `.` (so `kotlin.Int`
+     * doesn't make `Int` a use).
+     */
+    private fun identifiersIn(types: List<String>): Set<String> =
+        types.flatMapTo(mutableSetOf()) { type -> TYPE_NAME.findAll(type).map { it.value } }
 
     /** `<A, B>`, or nothing for a class or function without type parameters. */
     private fun List<String>.angled(): String =
