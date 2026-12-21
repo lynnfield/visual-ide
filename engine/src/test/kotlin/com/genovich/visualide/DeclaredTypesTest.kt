@@ -6,6 +6,7 @@ import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.actions.Branch
 import com.genovich.visualide.actions.Construct
 import com.genovich.visualide.actions.Passing
+import com.genovich.visualide.actions.Project
 import com.genovich.visualide.actions.Ref
 import com.genovich.visualide.actions.Show
 import com.genovich.visualide.actions.StateLoop
@@ -130,6 +131,26 @@ class DeclaredTypesTest {
         assertThat(generic.generateUiStateFlow()).startsWith("class `GuessGameUiStateFlow`<A, B, C> {")
         val onlyAsk = generic.copy(portDefaults = mapOf("askGuess" to Show))
         assertThat(onlyAsk.generateUiStateFlow()).startsWith("class `GuessGameUiStateFlow`<A, B> {")
+    }
+
+    @Test
+    fun `a property read inside the body adds no type parameter to the declared class`() {
+        val afterMiss = ActionDefinition(
+            name = "AfterMiss",
+            body = Passing(listOf(Action("countMiss"), Project("round"))),
+            portDefaults = emptyMap(),
+            declaredTypes = DeclaredTypes(
+                typeParameters = emptyList(),
+                inputType = "game.Round",
+                outputType = "game.Round",
+                ports = linkedMapOf("countMiss" to ("game.Round" to "game.Miss")),
+            ),
+        )
+        assertThat(afterMiss.signature().typeParameters).isEmpty()
+        assertThat(afterMiss.generate()).contains("class `AfterMiss`(")
+        assertThat(afterMiss.generateAssembly())
+            .startsWith("fun `AfterMissAssembly`(")
+            .contains("): `AfterMiss` =")
     }
 
     @Test

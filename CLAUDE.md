@@ -406,3 +406,7 @@ for new node-type round-trip tests.
 `demo/GuessGameDemo` is a standalone Gradle project holding the plugin's raw generated GuessGame
 files on the real library; its `GuessGamePlaysToAWinTest` plays them to a win (CI runs it). If you
 change generation, regenerate those three files and keep that test green.
+
+`demo/talk` is the talk's demo: `prepare` writes three copies of a readable GuessGame outside the
+repo (the start, a commit with a planted bug, a finished feature), `make-gif` cuts the README's GIF
+from the recording. CI runs `prepare` and checks the copies. See `demo/talk/README.md`.

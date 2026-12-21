@@ -239,6 +239,9 @@ class McpServerTest {
         assertThat(definition["diff"]!!.jsonObject["status"]!!.jsonPrimitive.content).isEqualTo("changed")
         val audit = definition["nodes"]!!.jsonArray.map { it.jsonObject }.single { it["id"]!!.jsonPrimitive.content == "0.0.2" }
         assertThat(audit["attrs"]!!.jsonObject["diff"]!!.jsonPrimitive.content).isEqualTo("added")
+        // Hosts without MCP Apps get the same marked flow as a file.
+        assertThat(changed.text()).contains("The changes drawn on the flow: file://")
+        assertThat(File(project, "build/visual-ide/diff.html").readText()).contains("\"diff\"").contains("audit")
 
         assertThat(missing.isError()).isTrue()
         assertThat(missing.text()).startsWith("No commit named `nope`")

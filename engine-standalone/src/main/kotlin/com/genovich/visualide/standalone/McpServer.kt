@@ -312,7 +312,7 @@ class McpServer(
         },
         Tool(
             name = "flow_diff",
-            description = "Show what a change does to the logic: compares the flow graph of the project's Action classes now (the working tree) with the same project at a git revision (default HEAD), and lists the definitions, ports (types, T-functions) and steps added, removed or changed. Steps are matched by content, so an inserted step is one change. In hosts that support MCP Apps the new flow is drawn with the changes marked. Use it to review a change before committing, or against a branch's base (e.g. `main`).",
+            description = "Show what a change does to the logic: compares the flow graph of the project's Action classes now (the working tree) with the same project at a git revision (default HEAD), and lists the definitions, ports (types, T-functions) and steps added, removed or changed. Steps are matched by content, so an inserted step is one change. In hosts that support MCP Apps the new flow is drawn with the changes marked; it is also written to <project>/build/visual-ide/diff.html. Use it to review a change before committing, or against a branch's base (e.g. `main`).",
             properties = props(
                 pathProperty,
                 "base" to stringProperty("The git revision to compare with: a commit, branch or tag (default HEAD, the last commit)."),
@@ -330,10 +330,14 @@ class McpServer(
                         return@withProject toolResult(unavailable.message.orEmpty(), isError = true)
                     }
                     val diff = FlowDiff.of(before, now)
+                    val marked = diff.annotate(now)
+                    val file = root.resolve("build/visual-ide/diff.html").toFile()
+                    file.parentFile.mkdirs()
+                    file.writeText(Viewer.embed(marked))
                     toolResult(
-                        diff.format(base),
+                        diff.format(base).trimEnd() + "\n\nThe changes drawn on the flow: file://${file.path}",
                         isError = false,
-                        structured = drawable { GraphJson.write(diff.annotate(now)) },
+                        structured = drawable { GraphJson.write(marked) },
                     )
                 } finally {
                     scratch.toFile().deleteRecursively()
