@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Cuts a README-sized GIF out of a screen recording. Needs ffmpeg (brew install ffmpeg).
+#
+#   demo/talk/make-gif <recording> <out.gif> <from>-<to>[x<speed>] ...
+#
+# Each clip is a time range in the recording, optionally sped up; clips play one after another:
+#
+#   demo/talk/make-gif talk.mov docs/images/claude-and-flow.gif 1:10-1:14 1:14-2:30x16 2:31-2:37
+#
+# GIF_WIDTH (default 1200) and GIF_FPS (default 10) trade quality for size.
+set -euo pipefail
+
+if [[ $# -lt 3 ]]; then sed -n '2,11s/^# \{0,1\}//p' "$0" >&2; exit 2; fi
+command -v ffmpeg >/dev/null 2>&1 || { echo "make-gif needs ffmpeg: brew install ffmpeg" >&2; exit 1; }
+
+recording="$1"; out="$2"; shift 2
+width="${GIF_WIDTH:-1200}"; fps="${GIF_FPS:-10}"
+
+seconds() { # [[h:]m:]s -> seconds
+  awk -F: '{ t = 0; for (i = 1; i <= NF; i++) t = t * 60 + $i; print t }' <<< "$1"
+}
+
+filter=""; labels=""; n=0
+for clip in "$@"; do
+  if [[ ! "$clip" =~ ^([0-9:.]+)-([0-9:.]+)(x([0-9.]+))?$ ]]; then
+    echo "Not a clip: $clip (write 1:10-1:14 or 1:14-2:30x16)" >&2; exit 2
+  fi
+  from="$(seconds "${BASH_REMATCH[1]}")"; to="$(seconds "${BASH_REMATCH[2]}")"; speed="${BASH_REMATCH[4]:-1}"
+  filter+="[0:v]trim=start=$from:end=$to,setpts=(PTS-STARTPTS)/$speed,fps=$fps,scale=$width:-2:flags=lanczos[c$n];"
+  labels+="[c$n]"; n=$((n + 1))
+done
+filter+="${labels}concat=n=$n:v=1:a=0,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+
+ffmpeg -hide_banner -loglevel error -y -i "$recording" -filter_complex "$filter" -loop 0 "$out"
+echo "$out: $(( $(wc -c < "$out") / 1024 )) KB (GitHub shows GIFs up to 10 MB)"

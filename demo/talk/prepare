@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Sets up the talk's demo: three copies of a small guess-the-number project (git worktrees of one
+# throwaway repository), outside this repo so its CLAUDE.md doesn't reach the Claude you film.
+#
+#   demo/talk/prepare [dir]        default dir: ~/guess-game-talk
+#
+#   <dir>/live      main: the game as it starts. Claude writes the hint feature here, on camera.
+#   <dir>/cleanup   a "clean up" commit that quietly drops the answer to a wrong guess.
+#   <dir>/hint      the finished hint feature, for when the live run goes wrong.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+dir="${1:-$HOME/guess-game-talk}"
+
+if [[ -e "$dir" ]]; then
+  echo "$dir already exists. Give another directory, or move that one away first." >&2
+  exit 1
+fi
+
+commit() { # worktree message
+  git -C "$1" add -A
+  git -C "$1" -c user.name="Guess Game" -c user.email="guess-game@localhost" commit -q -m "$2"
+}
+
+mkdir -p "$dir"
+dir="$(cd "$dir" && pwd)"
+
+cp -R "$here/stage" "$dir/live"
+cp -R "$here/../GuessGameDemo/gradle" "$here/../GuessGameDemo/gradlew" "$dir/live/"
+git -C "$dir/live" init -q
+git -C "$dir/live" symbolic-ref HEAD refs/heads/main
+commit "$dir/live" "Guess the number"
+
+git -C "$dir/live" worktree add -q -b cleanup "$dir/cleanup"
+cp -R "$here/bug/src" "$dir/cleanup/"
+commit "$dir/cleanup" "Clean up GuessGame: docs, spacing, unused variables"
+
+git -C "$dir/live" worktree add -q -b hint "$dir/hint"
+cp -R "$here/hint/src" "$dir/hint/"
+commit "$dir/hint" "Give a hint after three wrong guesses"
+
+# Compile and test all three now, so nothing downloads or compiles from scratch on camera.
+for copy in live cleanup hint; do
+  echo "== $copy"
+  (cd "$dir/$copy" && ./gradlew -q test installDist)
+done
+
+echo
+echo "Ready in $dir. All three copies build and pass their tests, the broken one too."
+echo "Play one: $dir/live/build/install/guess-game/bin/guess-game"

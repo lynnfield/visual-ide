@@ -1,0 +1,18 @@
+{
+  "format": "visual-ide.journal",
+  "version": 1,
+  "definition": "game.GuessGame",
+  "input": { "type": "kotlin.Int", "text": "42", "kotlin": "42" },
+  "output": { "type": "kotlin.Unit", "text": "kotlin.Unit", "kotlin": "kotlin.Unit" },
+  "calls": [
+    { "port": "askGuess", "input": { "type": "kotlin.Int", "text": "42", "kotlin": "42" }, "output": { "type": "kotlin.Int", "text": "50", "kotlin": "50" } },
+    { "port": "compare", "input": { "type": "kotlin.Pair", "text": "(42, 50)", "kotlin": "kotlin.Pair(42, 50)" }, "output": { "type": "game.TooHigh", "text": "TooHigh", "supertypes": ["game.Comparison"], "kotlin": "game.TooHigh" } },
+    { "port": "showResult", "input": { "type": "game.TooHigh", "text": "TooHigh", "supertypes": ["game.Comparison"], "kotlin": "game.TooHigh" }, "output": { "type": "kotlin.Unit", "text": "kotlin.Unit", "kotlin": "kotlin.Unit" } },
+    { "port": "askGuess", "input": { "type": "kotlin.Int", "text": "42", "kotlin": "42" }, "output": { "type": "kotlin.Int", "text": "25", "kotlin": "25" } },
+    { "port": "compare", "input": { "type": "kotlin.Pair", "text": "(42, 25)", "kotlin": "kotlin.Pair(42, 25)" }, "output": { "type": "game.TooLow", "text": "TooLow", "supertypes": ["game.Comparison"], "kotlin": "game.TooLow" } },
+    { "port": "showResult", "input": { "type": "game.TooLow", "text": "TooLow", "supertypes": ["game.Comparison"], "kotlin": "game.TooLow" }, "output": { "type": "kotlin.Unit", "text": "kotlin.Unit", "kotlin": "kotlin.Unit" } },
+    { "port": "askGuess", "input": { "type": "kotlin.Int", "text": "42", "kotlin": "42" }, "output": { "type": "kotlin.Int", "text": "42", "kotlin": "42" } },
+    { "port": "compare", "input": { "type": "kotlin.Pair", "text": "(42, 42)", "kotlin": "kotlin.Pair(42, 42)" }, "output": { "type": "game.Correct", "text": "Correct", "supertypes": ["game.Comparison"], "kotlin": "game.Correct" } },
+    { "port": "showResult", "input": { "type": "game.Correct", "text": "Correct", "supertypes": ["game.Comparison"], "kotlin": "game.Correct" }, "output": { "type": "kotlin.Unit", "text": "kotlin.Unit", "kotlin": "kotlin.Unit" } }
+  ]
+}
