@@ -16,6 +16,11 @@ Needs Java 21 or newer (`JAVA_HOME` or `java` on `PATH`), and macOS or Linux (th
 On first use the plugin downloads the engine (about 85 MB) into its data directory from the
 repository's `engine-v<version>` GitHub release.
 
+In a claude.ai project, add the marketplace on claude.ai's plugins page instead. If the project uses
+Gradle, paste [`scripts/cloud-setup.sh`](scripts/cloud-setup.sh) into the environment's setup script,
+and allow `dl.google.com` for an Android project
+([why](../docs/claude-plugin.md#in-a-claudeai-project)).
+
 ## What you get
 
 | Piece | What it does |

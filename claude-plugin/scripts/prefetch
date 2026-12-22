@@ -8,5 +8,17 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if ! problem="$("$here/engine" java 2>&1 >/dev/null)"; then
   printf 'The visual-ide plugin cannot run its engine on this machine, so its edit check and MCP tools (palette, check, parse, generate, show_flow) will fail until this is fixed. Tell the user:\n%s\n' "$problem"
 fi
+# A Gradle build that includes a git submodule can't be read before the submodule is checked out, which a
+# fresh clone (every cloud session) doesn't do. Look in the working directory and the checkouts in it.
+for repo in "$PWD" "$PWD"/*/; do
+  repo="${repo%/}"
+  [[ -f "$repo/.gitmodules" ]] || continue
+  while read -r _ path; do
+    [[ -z "$(ls -A "$repo/$path" 2>/dev/null)" ]] || continue
+    grep -qsF "\"$path" "$repo"/settings.gradle* || grep -qsF "'$path" "$repo"/settings.gradle* || continue
+    printf 'The visual-ide plugin cannot check or draw %s yet: its Gradle build includes the git submodule "%s", which is not checked out. Run `git submodule update --init --recursive` there before you edit its Kotlin.\n' "$repo" "$path"
+    break
+  done < <(git config -f "$repo/.gitmodules" --get-regexp '\.path$' 2>/dev/null)
+done
 ( "$here/engine" install </dev/null >/dev/null 2>&1 & ) || true
 exit 0

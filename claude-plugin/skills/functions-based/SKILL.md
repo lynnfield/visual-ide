@@ -183,7 +183,9 @@ To check the order of screens rather than each port alone, collect `ui.screen` i
 6. Call `flow_diff` to see what your change did to the flow (against `HEAD`, or the branch's base
    with `base`), and say it in the summary: steps and ports added, removed or changed.
 7. Call `show_flow` so the user can review the flow. Where the host shows MCP Apps the diagram
-   appears in the conversation; otherwise give the user the HTML file it wrote.
+   appears in the conversation; otherwise give the user the HTML file it wrote. In a cloud session
+   (claude.ai, a project chat) they can't open files on your machine: publish that file unchanged as a
+   private artifact, or attach it to your reply. Publish later views to the same artifact.
 
 ## Recording a run
 

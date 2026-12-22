@@ -19,7 +19,8 @@ flow; this skill is how to read it.
    main`) for a branch or a pull request. Read the whole result.
 3. **Show it.** Call `show_flow` (or rely on `flow_diff`'s own view) so the user can see the flow
    with the changes marked. In a host without MCP Apps, give them the path of the HTML file `flow_diff`
-   wrote (`build/visual-ide/diff.html`: the flow with the changes marked).
+   wrote (`build/visual-ide/diff.html`: the flow with the changes marked); in a cloud session publish that file
+   as a private artifact or attach it, since they can't open it from there.
 4. **Walk the questions below** for every changed definition, using `parse` for the full outline of a
    class when the diff alone doesn't say enough.
 5. **Report** (format below).
