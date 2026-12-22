@@ -59,4 +59,16 @@ class GradleClasspathTest {
         assertThat(parsed.classpath.map(Any::toString)).containsExactly("/libs/a.jar")
         assertThat(parsed.sourceRoots.map(Any::toString)).containsExactly("/src/main/kotlin")
     }
+
+    @Test
+    fun everyLineSurvivesTheCache() {
+        val gradle = GradleClasspath.parse(
+            listOf("CP /a.jar", "SRC /jvmMain", "COMMON /commonMain", "JVM_TARGET 21", "SKIP :ui", "INCLUDED /components"),
+        )
+        assertThat(gradle.sourceRoots.map(Any::toString)).containsExactly("/jvmMain", "/commonMain")
+        assertThat(gradle.commonSourceRoots.map(Any::toString)).containsExactly("/commonMain")
+        assertThat(gradle.skippedModules).containsExactly(":ui")
+        assertThat(gradle.includedBuilds.map(Any::toString)).containsExactly("/components")
+        assertThat(GradleClasspath.parse(gradle.format())).isEqualTo(gradle)
+    }
 }

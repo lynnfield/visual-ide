@@ -14,7 +14,7 @@ plugins {
 // The engine release the Claude plugin downloads (claude-plugin/scripts/engine-version): bump both
 // together (and plugin.json); merging to main publishes release `engine-v<version>`
 // (.github/workflows/engine-release.yml).
-version = "0.3.3"
+version = "0.3.4"
 
 kotlin {
     jvmToolchain(21)
@@ -36,6 +36,13 @@ val componentsVersion = "0.2.0"
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-analysis-api:2.5.0")
+    // Resolves `@Serializable` classes' generated members (StandaloneProject); the unshaded build of the
+    // plugin, to match the Analysis API's own compiler classes.
+    implementation("org.jetbrains.kotlin:kotlin-serialization-compiler-plugin:2.5.0") { isTransitive = false }
+    // The compiler classes registering it takes: at run time they come with kotlin-analysis-api.
+    compileOnly("org.jetbrains.kotlin:kotlin-analysis-api-implementation:2.5.0")
+    compileOnly("org.jetbrains.kotlin:kotlin-analysis-api-platform-interface:2.5.0")
+    compileOnly("org.jetbrains.kotlin:kotlin-analysis-api-standalone-implementation:2.5.0")
     // JSON for the MCP server's protocol (the runtime only: no serialization plugin needed).
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
 

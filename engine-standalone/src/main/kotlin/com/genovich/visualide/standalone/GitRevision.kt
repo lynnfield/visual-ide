@@ -16,7 +16,8 @@ object GitRevision {
     /**
      * Copies every `.kt` file under [sourceRoots] as it is at [revision] into [into], mirroring
      * their place in the repository, and returns the copied roots. A root outside the repository
-     * is returned as it is (it isn't versioned with the project).
+     * is returned as it is (it isn't versioned with the project), and so is one git ignores
+     * (sources the build generates).
      */
     fun materialize(projectDir: File, sourceRoots: List<Path>, revision: String, into: Path): List<Path> {
         val top = git(projectDir, "rev-parse", "--show-toplevel").getOrElse {
@@ -29,6 +30,7 @@ object GitRevision {
             val real = root.toAbsolutePath().normalize().let { if (Files.exists(it)) it.toRealPath() else it }
             if (!real.startsWith(top)) return@map root
             val relative = top.relativize(real).toString().replace(File.separatorChar, '/')
+            if (relative.isNotEmpty() && git(top.toFile(), "check-ignore", "-q", "--", relative).isSuccess) return@map root
             val files = git(top.toFile(), "ls-tree", "-r", "-z", "--name-only", revision, "--", relative.ifEmpty { "." })
                 .getOrThrow().split('\u0000').filter { it.endsWith(".kt") }
             files.forEach { path ->
@@ -38,6 +40,15 @@ object GitRevision {
             }
             into.resolve(relative).also { Files.createDirectories(it) }
         }
+    }
+
+    /** [gradle] with its source roots as they are at [revision], copied into [into]. */
+    fun materialize(projectDir: File, gradle: GradleClasspath, revision: String, into: Path): GradleClasspath {
+        val copied = gradle.sourceRoots.zip(materialize(projectDir, gradle.sourceRoots, revision, into)).toMap()
+        return gradle.copy(
+            sourceRoots = gradle.sourceRoots.map { copied.getValue(it) },
+            commonSourceRoots = gradle.commonSourceRoots.map { copied.getValue(it) },
+        )
     }
 
     private fun git(directory: File, vararg args: String): Result<String> =

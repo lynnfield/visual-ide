@@ -124,6 +124,25 @@ class CheckerTest {
             }
         """.trimIndent()
 
+        /** `invoke` of a `Unit` flow: a block of one call, no `return`. It used to read as an empty flow. */
+        private val unitBlock = """
+            package specimen
+
+            import com.genovich.components.Action
+
+            class UnitBlock<Input>(val accept: Action<Input, Unit>) : Action<Input, Unit>() {
+                override suspend operator fun invoke(input: Input) {
+                    accept(input)
+                }
+            }
+
+            class UnreadUnitBlock(val accept: Action<Int, Unit>) : Action<Int, Unit>() {
+                override suspend operator fun invoke(input: Int) {
+                    while (true) accept(input)
+                }
+            }
+        """.trimIndent()
+
         @BeforeClass
         @JvmStatic
         fun open() {
@@ -132,6 +151,7 @@ class CheckerTest {
             File(specimens, "InfixTo.kt").writeText(infixTo)
             File(specimens, "SkippedInput.kt").writeText(skippedInput)
             File(specimens, "ConstantArgument.kt").writeText(constantArgument)
+            File(specimens, "UnitBlock.kt").writeText(unitBlock)
             // Not functions-based (no com.genovich.components), like an Activity that wires the assembly.
             File(specimens, "Wiring.kt").writeText("package specimen\n\nfun wiring(): Int = notThere()\n")
             val repoRoot = GuessGameHeadlessTest.repoRoot
@@ -207,6 +227,17 @@ class CheckerTest {
     }
 
     @Test
+    fun `a block of one call without a return is that call`() {
+        val unitBlock = report.definitions.single { it.name == "UnitBlock" }
+        assertThat(unitBlock.parsed).isTrue()
+        assertThat(unitBlock.outline).isEqualTo("body: Action accept")
+        assertThat(report.definitions.single { it.name == "UnreadUnitBlock" }.parsed).isFalse()
+        assertThat(problemsIn("UnitBlock.kt")).describedAs("what can't be read is reported, not dropped").containsExactly(
+            "13:9 UnreadUnitBlock.invoke doesn't match the functions-based shape at `while (true) accept(input)`: no node parser accepts it.",
+        )
+    }
+
+    @Test
     fun `an edit is sent back for its own file's problems, not another file's shape problems`() {
         assertThat(report.blocks(null)).isTrue()
         assertThat(report.blocks(File(specimens, "AgentNatural.kt").toPath())).isTrue()
@@ -226,7 +257,7 @@ class CheckerTest {
 
     @Test
     fun `the report reads as file, line, column, kind and message`() {
-        assertThat(report.format().lines().first()).isEqualTo("7 problems (0 compiler, 7 shape):")
+        assertThat(report.format().lines().first()).isEqualTo("8 problems (0 compiler, 8 shape):")
         assertThat(report.format())
             .contains("\n${File(specimens, "AgentNatural.kt").path}:15:38: shape: AgentNatural.invoke doesn't match")
             .doesNotContain("../")

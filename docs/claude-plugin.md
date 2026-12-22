@@ -36,7 +36,8 @@ gives Claude the engine's view of the code. The flow view is the standalone view
 Every call opens a fresh analysis session, so the server always sees the files as they are: this
 closes M2's "session freshness" gap without modification tracking. The slow part, reading the
 Gradle classpath, is cached on disk per project (`ClasspathCache`) and read again only when a build
-file (`*.gradle(.kts)`, `gradle.properties`, `*.versions.toml`) changes or a cached jar is gone.
+file (`*.gradle(.kts)`, `gradle.properties`, `*.versions.toml`) or an included build's source changes,
+or a cached jar is gone.
 
 ## Engine changes
 

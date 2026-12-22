@@ -72,7 +72,7 @@ private fun mcp(): Int {
         openProject = { root -> StandaloneProject.open(cache.read(root)) },
         openAtRevision = { root, revision, scratch ->
             val gradle = cache.read(root)
-            StandaloneProject.open(GitRevision.materialize(root, gradle.sourceRoots, revision, scratch), gradle.classpath, gradle.jvmTarget)
+            StandaloneProject.open(GitRevision.materialize(root, gradle, revision, scratch))
         },
     ).run()
     return 0
@@ -97,7 +97,8 @@ private fun run(arguments: Array<String>) {
     val projectDir = File(args.getOrNull(0) ?: error("usage: visual-ide-engine [--graph] <gradle project dir> [extra source root …]"))
     val extraSources = args.drop(1).map { Paths.get(it).toAbsolutePath() }
 
-    StandaloneProject.openGradle(projectDir.canonicalFile, extraSources).use { project ->
+    val gradle = GradleClasspath.read(projectDir.canonicalFile)
+    StandaloneProject.open(gradle, extraSources).use { project ->
         if (graph) {
             val root = projectDir.canonicalFile.toPath()
             val flowGraph = FlowGraph(
@@ -114,6 +115,9 @@ private fun run(arguments: Array<String>) {
             return@use
         }
         println("== ${project.files.size} Kotlin files")
+        if (gradle.skippedModules.isNotEmpty()) {
+            println("-- not read, Multiplatform modules without a JVM target: ${gradle.skippedModules.joinToString()}")
+        }
         project.files.forEach { file ->
             val errors = project.compilerErrors(file)
             println("-- ${file.name}: ${errors.size} compiler errors" + errors.joinToString("") { "\n     $it" })
