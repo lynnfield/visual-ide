@@ -213,6 +213,8 @@ data class RunTrace(
                 "Project" -> (input as? V.Constructed)?.inner ?: V.Unknown
                 // A constant prints as the recorder writes it: `kotlin.Unit`, `42`, `text`.
                 "Literal" -> V.Const((node.attrs["text"] ?: node.label).removeSurrounding("\"").removeSuffix("L"))
+                // The source, then each field, for the ports they call; the copy itself has no text.
+                "Copy" -> node.children.forEach { walk(it, input, env) }.let { V.Unknown }
                 "Construct" -> V.Constructed(
                     node.attrs["fqName"] ?: node.label,
                     if (node.children.isEmpty()) input else node.children.map { walk(it, input, env) }.let { V.Unknown },

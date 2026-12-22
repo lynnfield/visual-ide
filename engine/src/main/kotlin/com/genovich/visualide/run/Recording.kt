@@ -1,6 +1,7 @@
 package com.genovich.visualide.run
 
 import com.genovich.visualide.actions.ActionDefinition
+import kotlin.uuid.ExperimentalUuidApi
 
 /**
  * The M5 recorder as generated test code (`docs/record-replay.md`): no runtime library, so a
@@ -28,7 +29,11 @@ object Recording {
      * [constructor]: build the class itself (`Name(port = …)`, every port a parameter) rather than
      * through `<Name>Assembly`, for a project that wires its classes by hand.
      */
+    @OptIn(ExperimentalUuidApi::class)
     fun generate(definition: ActionDefinition, packageName: String, constructor: Boolean = false): String {
+        // The class's own constructor takes every port and has no `uiStateFlow` to default one from.
+        @Suppress("NAME_SHADOWING")
+        val definition = if (constructor) definition.copy(portDefaults = emptyMap()) else definition
         val signature = definition.signature()
         val qualifiedName = if (packageName.isEmpty()) definition.name else "$packageName.${definition.name}"
         val parameters = listOf("$JOURNAL_PARAM_NAME: $JOURNAL_CLASS = $JOURNAL_CLASS(\"$qualifiedName\")") +

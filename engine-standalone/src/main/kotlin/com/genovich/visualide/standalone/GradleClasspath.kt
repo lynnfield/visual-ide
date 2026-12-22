@@ -21,6 +21,8 @@ data class GradleClasspath(
     val skippedModules: List<String> = emptyList(),
     /** Included builds' directories: their jars are on [classpath], so their sources can make it stale. */
     val includedBuilds: List<Path> = emptyList(),
+    /** Each Multiplatform module's JVM test source folder (`shared/src/jvmTest/kotlin`): where generated tests go. */
+    val testRoots: List<Path> = emptyList(),
 ) {
     /** The lines [parse] reads back. */
     fun format(): List<String> = buildList {
@@ -30,15 +32,20 @@ data class GradleClasspath(
         jvmTarget?.let { add("JVM_TARGET $it") }
         skippedModules.forEach { add("SKIP $it") }
         includedBuilds.forEach { add("INCLUDED $it") }
+        testRoots.forEach { add("TESTS $it") }
     }
 
     companion object {
         private const val INIT_SCRIPT = "/visual-ide-classpath.init.gradle"
 
+        internal val initScriptText: String by lazy {
+            checkNotNull(GradleClasspath::class.java.getResource(INIT_SCRIPT)).readText()
+        }
+
         fun read(projectDir: File): GradleClasspath {
             val initScript = File.createTempFile("visual-ide-classpath", ".init.gradle").apply {
                 deleteOnExit()
-                writeText(checkNotNull(GradleClasspath::class.java.getResource(INIT_SCRIPT)).readText())
+                writeText(initScriptText)
             }
             val wrapper = File(projectDir, if (isWindows) "gradlew.bat" else "gradlew")
             val command = listOf(
@@ -73,7 +80,8 @@ data class GradleClasspath(
 
         /**
          * The init script's output, a line each: `CP <path>`, `SRC <path>`, `COMMON <path>` (a source
-         * root too), `JVM_TARGET <version>`, `SKIP <module>`, `INCLUDED <dir>`. Anything else is noise.
+         * root too), `JVM_TARGET <version>`, `SKIP <module>`, `INCLUDED <dir>`,
+         * `TESTS <dir>`. Anything else is noise.
          */
         internal fun parse(lines: List<String>): GradleClasspath {
             fun pathsOf(prefix: String) = lines
@@ -87,6 +95,7 @@ data class GradleClasspath(
                 commonSourceRoots = pathsOf("COMMON "),
                 skippedModules = lines.filter { it.startsWith("SKIP ") }.map { it.removePrefix("SKIP ") }.distinct(),
                 includedBuilds = pathsOf("INCLUDED "),
+                testRoots = pathsOf("TESTS "),
             )
         }
 

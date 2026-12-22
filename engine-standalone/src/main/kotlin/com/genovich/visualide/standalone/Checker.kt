@@ -309,6 +309,8 @@ object Checker {
             else -> null
         } ?: return null
         val callee = call.calleeExpression?.text
+        // `form.copy(link = step1)` reads its fields' values by name, whatever the previous step was.
+        if (callee == "copy" && initializer !is KtCallExpression) return null
         if (callee == "to" || callee == "run" || callee == "TODO") return null
         return call.valueArguments.filter { it !is KtLambdaArgument }.singleOrNull()?.getArgumentExpression()
     }

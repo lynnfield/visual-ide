@@ -30,6 +30,7 @@ fun ActionLayout.flowing(name: String): ActionLayout = when (this) {
     is Branch -> copy(cases = cases.map { case -> case.copy(body = case.body?.flowing(subjectName)) })
     is Race -> copy(branches = branches.mapIndexed { i, branch -> branch?.flowing(parameterName(i)) })
     is Tuple -> copy(first = first?.flowing(name), second = second?.flowing(name))
+    is Copy -> copy(source = source?.flowing(name), fields = fields.map { it.copy(value = it.value?.flowing(name)) })
     is Construct -> copy(arguments = arguments.map { it?.flowing(name) })
     else -> this
 }

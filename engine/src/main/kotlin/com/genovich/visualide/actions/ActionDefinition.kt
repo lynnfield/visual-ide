@@ -337,6 +337,19 @@ data class ActionDefinition(
             return definition.copy(portDefaults = recoveredDefaults)
         }
 
+        /**
+         * T-functions from wiring written by hand: a function named like the class whose parameter for
+         * a port pairs it with a `StateFlow<UiState<…>?>` ([FunctionInfo.Parameter.isShownPair]). The
+         * type says it all, so the function's body isn't read. A pair with any other state is a child
+         * flow with screens of its own, not a T-function. Null when no port is paired that way.
+         */
+        fun parsePairedWiring(functionInfo: FunctionInfo, definition: ActionDefinition): ActionDefinition? {
+            if (functionInfo.name != definition.name) return null
+            val ports = definition.signature().ports.keys
+            val shown = functionInfo.parameters.filter { it.isShownPair }.mapNotNull { it.name }.filter { it in ports }
+            return if (shown.isEmpty()) null else definition.copy(portDefaults = shown.associateWith { Show })
+        }
+
         /** SHA-256 of [bodyCode], the checksum stored in `@Diagram` and checked for drift on [parse]. */
         private fun checksumOf(bodyCode: String): String {
             val digest =

@@ -15,5 +15,13 @@ data class FunctionInfo(
     /** The function's single-expression body (`= expr`), converted to [Expr]; null if absent/unparseable. */
     val bodyExpression: Expr?,
 ) {
-    data class Parameter(val name: String?, val defaultValue: Expr?)
+    data class Parameter(
+        val name: String?,
+        val defaultValue: Expr?,
+        /**
+         * Declared as a port paired with the flow the UI answers it through,
+         * `Pair<Action<In, Out>, StateFlow<UiState<In, Out>?>>`: a T-function, wired by hand.
+         */
+        val isShownPair: Boolean = false,
+    )
 }

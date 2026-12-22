@@ -53,6 +53,8 @@ data class Call(
      * instead of a hardcoded FQN. Null when the call doesn't resolve or isn't a Kotlin function.
      */
     val signature: FunctionSignature? = null,
+    /** Each argument's name where the call gives one (`copy(link = x)`), null where it doesn't; empty when the host doesn't say. */
+    val argumentNames: List<String?> = emptyList(),
 ) : Expr
 
 /** `receiver.selector`, e.g. `input.let { … }` or a fully-qualified `com.genovich.components.whileActive { … }`. */

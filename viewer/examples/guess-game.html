@@ -247,7 +247,8 @@
 
   const kids = (n) => n.children.map((c) => state.nodes.get(c)).filter(Boolean);
   // A Construct of several values (`ArticleState(post, favorite)`) is a frame around them, like a pair.
-  const builds = (n) => n.kind === "Construct" && n.children.length > 0;
+  // So is a Copy: the value copied, then each replaced field's new value.
+  const builds = (n) => n.kind === "Copy" || n.kind === "Construct" && n.children.length > 0;
   const isContainer = (n) => ["Passing", "Tuple", "Race", "Branch", "StateLoop", "EndlessLoop", "ScopeCall"].includes(n.kind) || builds(n);
   const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple" || p.kind === "Race" || builds(p)); };
   const caseName = (slot) => (slot || "").replace(/^case /, "").split(".").pop();
@@ -276,11 +277,11 @@
         return n.size = { w: Math.max(80, ...cs.map((c) => c.w)) + 2 * f,
           h: cs.reduce((a, c) => a + c.h, 0) + GAP * Math.max(0, cs.length - 1) + 2 * f + (f ? 14 : 0) };
       }
-      case "Construct": case "Tuple": case "Race": {
+      case "Construct": case "Copy": case "Tuple": case "Race": {
         if (n.kind === "Construct" && !builds(n)) return n.size = { w: textWidth(n.label, MONO) + 62, h: 30 };
         const cs = kids(n).map(measure);
         const head = n.kind === "Race" ? textWidth(n.label, "600 11px system-ui") + textWidth("first to finish wins", MONO) + 40
-          : n.kind === "Construct" ? textWidth(n.label, "600 11px system-ui") + textWidth("builds", MONO) + 40 : 0;
+          : builds(n) ? textWidth(n.label, "600 11px system-ui") + textWidth("builds", MONO) + 40 : 0;
         if (LR()) return n.size = { w: Math.max(max(cs.map((c) => c.w)) + 2 * PAD, 130 + 2 * PAD, head),
           h: sum(cs.map((c) => c.h)) + GAP * Math.max(0, cs.length - 1) + HEAD + PAD };
         return n.size = { w: Math.max(cs.reduce((a, c) => a + c.w, 0) + GAP * Math.max(0, cs.length - 1) + 2 * PAD, head),
@@ -321,7 +322,7 @@
         cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
         break;
       }
-      case "Construct": case "Tuple": case "Race": {
+      case "Construct": case "Copy": case "Tuple": case "Race": {
         if (LR()) {
           let cy = y + HEAD;
           cs.forEach((c) => { place(c, x + (n.size.w - c.size.w) / 2, cy); cy += c.size.h + GAP; });
@@ -470,8 +471,8 @@
       case "Action": return drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "", null, typeLine(n));
       case "Ref": return drawLeaf(n, layers.nodes, "ref", `↖ ${n.label}`);
       case "Literal": return drawLeaf(n, layers.nodes, "ref", n.label);
-      case "Construct": {
-        if (builds(n)) { frame(n, n.label, "builds"); cs.forEach(draw); return; }
+      case "Construct": case "Copy": {
+        if (builds(n)) { frame(n, n.label, n.kind === "Copy" ? "fields" : "builds"); cs.forEach(draw); return; }
         const role = n.attrs.role;
         return drawLeaf(n, layers.nodes, role || "", `${role === "again" ? "↻" : role === "exit" ? "⏏" : ""} ${n.label}`.trim());
       }
@@ -806,6 +807,7 @@
     ScopeCall: "Runs its body inside a library scope function.",
     Literal: "A constant: the step's value doesn't depend on its input.",
     Construct: "Builds a value of a class: wraps its input in one, or (framed) from several values.",
+    Copy: "Copies its first value with the named fields replaced by the values after it.",
     Project: "Reads one property of its input.",
     Todo: "An empty slot: generated as TODO().",
   };

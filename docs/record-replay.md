@@ -34,6 +34,7 @@ result from the journal instead of calling it:
 | `StateLoop` | Round again on the `again` case, return the `exit` case's value. |
 | `ScopeCall` | Once, or forever for one that never returns (`whileActive`) until the journal runs out. |
 | `Construct` | Remembers which case it built, for the loop. |
+| `Copy` | The source, then each new field value in order; the copy itself has no text, so it isn't compared. |
 
 So every recorded call lands on the node that made it (its structural id, `docs/graph-json.md`) with
 no call-site key in the journal, and the recorder needs to know nothing about the flow.
@@ -85,7 +86,8 @@ recording has (42, 50)" (`McpServerTest`).
 
 No library to depend on, in keeping with the palette decision (no hardcoded library, no runtime):
 the MCP tool **`record`** (`class`, optional `test_dir`) writes two generated files into the
-project's tests, in the class's package (`src/main/…` → `src/test/…`):
+project's tests, in the class's package (`src/main/…` → `src/test/…`, or the
+JVM test folder in a [Multiplatform module](multiplatform.md#where-generated-tests-go)):
 
 - **`RunJournal.kt`**, the same for every class (`engine/src/main/resources/visual-ide/RunJournal.kt.txt`):
   `port(name, action)` wraps a port so each call is logged when it starts (input) and filled in

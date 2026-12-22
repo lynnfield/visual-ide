@@ -16,7 +16,8 @@ class ClasspathCache(private val directory: File) {
 
     fun read(projectDir: File): GradleClasspath {
         val root = projectDir.canonicalFile
-        val fingerprint = fingerprintOf(root)
+        // The init script too: a newer engine may ask Gradle for more than an older one cached.
+        val fingerprint = sha256(fingerprintOf(root) + GradleClasspath.initScriptText)
         val entry = File(directory, sha256(root.path).take(16) + ".classpath")
         if (entry.isFile) {
             val lines = entry.readLines()

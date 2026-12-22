@@ -2,7 +2,8 @@
 // every module, the main compile classpath, Kotlin source roots and JVM target: "CP <path>",
 // "SRC <path>", "JVM_TARGET <v>". For Kotlin Multiplatform also "COMMON <path>" (a source root whose
 // code is shared between targets) and "SKIP <module>" (no JVM target, so nothing to analyse it
-// against); for a build with included builds, "INCLUDED <dir>" each.
+// against) and "TESTS <dir>" (its JVM tests' source folder); for a build with included builds,
+// "INCLUDED <dir>" each.
 //
 // It runs with the configuration cache off (GradleClasspath): the task reads the project model.
 
@@ -62,6 +63,10 @@ allprojects { p ->
                     def kind = sourceSet == jvm.defaultSourceSet ? "SRC " : "COMMON "
                     sourceSet.kotlin.srcDirs.each { if (it.exists()) println kind + it }
                 }
+                // Where generated tests go; it needn't exist yet.
+                def testDirs = jvm.target.compilations.findByName("test")?.defaultSourceSet?.kotlin?.srcDirs
+                def testDir = testDirs?.find { it.name == "kotlin" } ?: testDirs?.find()
+                if (testDir != null) println "TESTS " + testDir
                 return
             }
             if (multiplatform) {

@@ -87,6 +87,8 @@ class GuessGame(
    `else -> TODO(...)`; `when (val loaded = load(x))`, `when (next)` and arms that are blocks of
    steps read the same.
 7. **Construct**: a one-argument constructor call such as `OneOf.First(x)`.
+   **Copy**: `form.copy(link = editLink(form.link))` on a data class, every field named. A new value
+   may be a name, a property, a constant or a port call, as here.
 8. **Library nodes** (call the `palette` tool for what the classpath offers):
    - `updateLoopUntil(previous) { state -> ... }`: a loop with state. The step lambda's parameter is
      `state` as generated (any name reads), its body one expression or a block of steps, and each step ends in
@@ -109,7 +111,7 @@ what goes in and comes out). Type parameters still work (`class GuessGame<Input,
 partly), but a flow of `T1`, `T2` says nothing to a reviewer.
 
 Not in the shape: `if`, operators (`==`, `+`, `!`), property access (`x.name`), method calls on
-values, literals, lambdas other than the ones above, `try`. Each of those is logic, so it goes into
+values (except `copy`), literals, lambdas other than the ones above, `try`. Each of those is logic, so it goes into
 a port: a small `Action` of its own (a pure function is an `Action` too), passed in through the
 constructor and wired in the assembly. Imports are fine (`updateLoopUntil(...)` reads the same as
 `com.genovich.components.updateLoopUntil(...)`), and backticks and `@Node`/`@Diagram` are optional.
