@@ -1,6 +1,7 @@
 package com.genovich.visualide.standalone
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.entry
 import org.junit.AfterClass
 import org.junit.BeforeClass
 import org.junit.ClassRule
@@ -143,6 +144,50 @@ class CheckerTest {
             }
         """.trimIndent()
 
+        /** `Action`'s parent through an alias of the project's own, and ports that aren't `Action`s. */
+        private val actionBase = """
+            package specimen.aliased
+
+            import com.genovich.components.ActionBase
+
+            typealias Action1<T, U> = ActionBase<T, U>
+            fun interface Load<out T> {
+                suspend operator fun invoke(): T
+            }
+        """.trimIndent()
+
+        /** Nothing here names the library: the alias does. */
+        private val aliasedFlows = """
+            package specimen.aliased
+
+            class Pick(val load: suspend () -> List<Int>, val select: Action1<List<Int>, Int>, val save: suspend (Int) -> Unit) : Action1<Unit, Unit> {
+                override suspend fun invoke(input: Unit) {
+                    val items = load()
+                    val item = select(items)
+                    save(item)
+                }
+            }
+
+            class Reload(val load: Load<Int>, val show: Action1<Int, Unit>) : Action1<Unit, Unit> {
+                override suspend fun invoke(input: Unit) = show(load())
+            }
+
+            class Remove(val select: Action1<List<Int>, Int>, val remove: suspend (List<Int>, Int) -> List<Int>) : Action1<List<Int>, List<Int>> {
+                override suspend fun invoke(input: List<Int>): List<Int> {
+                    val item = select(input)
+                    return remove(input, item)
+                }
+            }
+
+            class Shorten(val length: Int) : Action1<String, String> {
+                override suspend fun invoke(input: String): String = input.take(length)
+            }
+
+            class Convert(val parse: suspend (String) -> Int) : suspend (String) -> Int {
+                override suspend fun invoke(input: String): Int = parse(input.trim()) + 1
+            }
+        """.trimIndent()
+
         @BeforeClass
         @JvmStatic
         fun open() {
@@ -152,6 +197,8 @@ class CheckerTest {
             File(specimens, "SkippedInput.kt").writeText(skippedInput)
             File(specimens, "ConstantArgument.kt").writeText(constantArgument)
             File(specimens, "UnitBlock.kt").writeText(unitBlock)
+            File(specimens, "ActionBase.kt").writeText(actionBase)
+            File(specimens, "AliasedFlows.kt").writeText(aliasedFlows)
             // Not functions-based (no com.genovich.components), like an Activity that wires the assembly.
             File(specimens, "Wiring.kt").writeText("package specimen\n\nfun wiring(): Int = notThere()\n")
             val repoRoot = GuessGameHeadlessTest.repoRoot
@@ -188,6 +235,56 @@ class CheckerTest {
     @Test
     fun `specimens compile, so every problem is a shape problem`() {
         assertThat(report.problems.filter { it.kind == Checker.Kind.COMPILER }).isEmpty()
+    }
+
+    @Test
+    fun `a class extending ActionBase through an alias is a flow, a suspend function type is not`() {
+        val aliased = report.definitions.filter { it.path.fileName.toString() == "AliasedFlows.kt" }
+        assertThat(aliased.map { it.name }).containsExactly("Pick", "Reload", "Remove", "Shorten")
+        assertThat(aliased.filter { it.leaf }.map { it.name }).containsExactly("Shorten")
+        // The interface the ports use is not a flow of its own.
+        assertThat(report.definitions.map { it.name }).doesNotContain("Load")
+    }
+
+    @Test
+    fun `ports are Actions, suspend functions and anything with a suspend invoke`() {
+        val pick = report.definitions.single { it.name == "Pick" }
+        assertThat(pick.ports).containsExactly(
+            entry("load", "kotlin.Unit" to "kotlin.collections.List<kotlin.Int>"),
+            entry("select", "kotlin.collections.List<kotlin.Int>" to "kotlin.Int"),
+            entry("save", "kotlin.Int" to "kotlin.Unit"),
+        )
+        assertThat(pick.outline).isEqualTo("body: Passing sequence\n  step 1: Passing sequence\n    step 1: Literal Unit\n    step 2: Action load\n  step 2: Action select\n  step 3: Action save")
+        val reload = report.definitions.single { it.name == "Reload" }
+        assertThat(reload.ports).containsEntry("load", "kotlin.Unit" to "kotlin.Int")
+        assertThat(reload.outline).isEqualTo("body: Passing sequence\n  step 1: Literal Unit\n  step 2: Action load\n  step 3: Action show")
+    }
+
+    @Test
+    fun `a port called with two inputs is refused, not read with one dropped`() {
+        assertThat(report.definitions.single { it.name == "Remove" }.parsed).isFalse()
+        assertThat(problemsIn("AliasedFlows.kt")).contains(
+            "18:16 `remove` is called with 2 inputs, but a port takes one, so the flow can't show the others. Give it one input class.",
+        )
+    }
+
+    @Test
+    fun `compiler errors are reported in a file that only names the library's alias`() {
+        val sources = temporary.newFolder("broken")
+        File(sources, "ActionBase.kt").writeText(actionBase)
+        File(sources, "Broken.kt").writeText(
+            """
+            package specimen.aliased
+
+            class Broken(val show: Action1<Int, Unit>) : Action1<Int, Unit> {
+                override suspend fun invoke(input: Int) = show(missing)
+            }
+            """.trimIndent(),
+        )
+        StandaloneProject.open(listOf(sources.toPath()), GuessGameHeadlessTest.componentsLibrary(), jvmTarget = "21").use { broken ->
+            val compiler = Checker.check(broken, sources.toPath()).problems.filter { it.kind == Checker.Kind.COMPILER }
+            assertThat(compiler.map { it.message }).containsExactly("Unresolved reference 'missing'. [UNRESOLVED_REFERENCE]")
+        }
     }
 
     @Test
@@ -257,7 +354,7 @@ class CheckerTest {
 
     @Test
     fun `the report reads as file, line, column, kind and message`() {
-        assertThat(report.format().lines().first()).isEqualTo("8 problems (0 compiler, 8 shape):")
+        assertThat(report.format().lines().first()).isEqualTo("10 problems (0 compiler, 10 shape):")
         assertThat(report.format())
             .contains("\n${File(specimens, "AgentNatural.kt").path}:15:38: shape: AgentNatural.invoke doesn't match")
             .doesNotContain("../")

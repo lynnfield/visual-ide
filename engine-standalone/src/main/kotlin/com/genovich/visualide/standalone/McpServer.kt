@@ -206,7 +206,7 @@ class McpServer(
                 toolResult(summaries.joinToString("\n\n") { summary ->
                     buildString {
                         append("class ${summary.name} (${root.relativizeOrSelf(summary.path)}:${summary.line})")
-                        append(if (summary.leaf) "  leaf: no Action ports, plain Kotlin over a platform object" else if (summary.parsed) "" else "  DOES NOT PARSE: run `check` for where and why")
+                        append(if (summary.leaf) "  leaf: no ports, plain Kotlin over a platform object" else if (summary.parsed) "" else "  DOES NOT PARSE: run `check` for where and why")
                         if (summary.drifted) append("\n  drifted: edited since generated (its @Diagram checksum no longer matches)")
                         summary.ports.forEach { (port, types) ->
                             append("\n  port ${port}: Action<${types.first}, ${types.second}>")
@@ -254,11 +254,12 @@ class McpServer(
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name.", isError = true)
                 if (found.leaf) {
-                    return@withProject toolResult("$name is a leaf (no Action ports): there is no flow to work with.", isError = true)
+                    return@withProject toolResult("$name is a leaf (no ports): there is no flow to work with.", isError = true)
                 }
                 if (found.bodyError != null || found.definition.body == null) {
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
+                nonActionPorts(found).takeIf { arguments.boolean("write") == true }?.let { return@withProject toolResult(it, isError = true) }
                 val tFunctions = (arguments["t_functions"] as? JsonArray)?.map { it.jsonPrimitive.content }
                 val ports = found.definition.signature().ports.keys
                 tFunctions?.filterNot { it in ports }?.takeIf { it.isNotEmpty() }?.let {
@@ -359,11 +360,12 @@ class McpServer(
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name.", isError = true)
                 if (found.leaf) {
-                    return@withProject toolResult("$name is a leaf (no Action ports): there is no flow to work with.", isError = true)
+                    return@withProject toolResult("$name is a leaf (no ports): there is no flow to work with.", isError = true)
                 }
                 if (found.bodyError != null || found.definition.body == null) {
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
+                nonActionPorts(found)?.let { return@withProject toolResult(it, isError = true) }
                 // A class wired by hand (no <Name>Assembly) is recorded through its own constructor.
                 val constructor = !hasAssembly(found)
                 val packageName = found.file.packageFqName.asString()
@@ -447,11 +449,12 @@ class McpServer(
                 val found = project.definitions().firstOrNull { it.definition.name == name }
                     ?: return@withProject toolResult("No Action class named $name (the journal's ${journal.definition}) under $root.", isError = true)
                 if (found.leaf) {
-                    return@withProject toolResult("$name is a leaf (no Action ports): there is no flow to work with.", isError = true)
+                    return@withProject toolResult("$name is a leaf (no ports): there is no flow to work with.", isError = true)
                 }
                 if (found.bodyError != null || found.definition.body == null) {
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
+                nonActionPorts(found)?.let { return@withProject toolResult(it, isError = true) }
                 val testDir = testDirOf(root, found, arguments.string("test_dir"))
                     ?: return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
                 val packageName = found.file.packageFqName.asString()
@@ -496,6 +499,12 @@ class McpServer(
     )
 
     // ---- Plumbing ----
+
+    /** Why code can't be generated around [found]: it would pass `Action`s to ports that aren't; null when all are. */
+    private fun nonActionPorts(found: StandaloneProject.Definition): String? =
+        found.definition.declaredTypes?.nonActionPorts?.takeIf { it.isNotEmpty() }?.let { ports ->
+            "${found.definition.name} has ports that aren't Actions (${ports.joinToString()}), so the generated code wouldn't compile. Declare them as com.genovich.components.Action first."
+        }
 
     /** Where generated test code for [found] goes: [override] (plus package folders), or its source folder under src/test/. */
     /** Whether `<Name>Assembly.kt` sits next to the class (generated wiring), else it's wired by hand. */

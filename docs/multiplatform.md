@@ -46,6 +46,6 @@ The edit hook takes 19 s the first time with Gradle already warm, then 12 s.
 - **Modules without a JVM target aren't read**, such as a wasmJs app module. Neither is code in
   `wasmJsMain`, where such an app wires its flows. The CLI lists the skipped modules; the hook says nothing about edits in them.
 - **Android targets of a Multiplatform module aren't read.**
-- **Only classes extending `Action` are flows.** One extending `ActionBase`, `Action`'s own parent, or
-  a `suspend` function type isn't recognized yet. That is the next step.
+- **A class extending a `suspend` function type isn't a flow**, by decision: see
+  [which classes are flows](port-types.md#which-classes-are-flows-and-what-is-a-port).
 - The frozen IntelliJ plugin's adapter still drops a block body without a `return`.

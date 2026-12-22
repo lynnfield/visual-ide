@@ -124,7 +124,7 @@ private fun run(arguments: Array<String>) {
         }
         project.definitions().forEach { (file, definition, bodyError, _, leaf) ->
             println("\n-- class ${definition.name} (${file.name})")
-            if (leaf) println("   leaf: no Action ports, body not parsed")
+            if (leaf) println("   leaf: no ports, body not parsed")
             if (bodyError != null) println("   body FAILED:\n" + describe(bodyError, "     "))
             println("   body: " + shape(definition.body))
             println("   ports: " + definition.signature().ports)

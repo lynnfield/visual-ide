@@ -54,6 +54,26 @@ fun `GuessGameAssembly`(
 and the graph's `compare` node carries `"inputType": "kotlin.Pair<kotlin.Int, kotlin.Int>",
 "outputType": "specimen.Comparison"`.
 
+## Which classes are flows, and what is a port
+
+Until engine 0.3.6 only `Action` counted, for the class and for its ports. A project written by hand
+on the same library had 1 of its classes read, because the rest use `ActionBase` through an alias.
+
+- **The supertype marks a flow.** A class extending `Action` or `ActionBase` (its parent in the library;
+  an alias is followed) is one the engine must read: `check` reports it when it can't. A class
+  extending a `suspend` function type is data code and is left alone. An interface is only a type.
+- **A port is whatever the flow calls and waits for**: `Action`, `ActionBase`, a `suspend` function
+  type, or a type with a `suspend operator fun invoke` (a project's own `fun interface`). Recognized by
+  shape, like the palette. `suspend () -> Out` takes `Unit`, so `load()` reads as `Unit`, then `load`.
+- **A port takes one input.** `remove(items, item)` used to read as `remove` with the other input
+  dropped, without a warning. Now it doesn't parse, and `check` says to give the port one input class.
+- **A leaf has no ports**, by the same rule, so a class whose ports are all `suspend` functions is no
+  longer taken for one.
+- **Compiler errors are reported in every file with a flow**, also one that names only the alias.
+
+On that project: 23 classes extend `Action` or `ActionBase`. 7 are leaves, 2 are read as flows, and 14
+are refused, each with a line and a reason. JetNews reads exactly as before.
+
 ## A trap found on the way
 
 `ActionLayout.inferType` became a default method, and a JVM class that implements an interface with
@@ -76,8 +96,8 @@ didn't). The list is `by lazy` now.
 
 ## Limits
 
-- A port is recognised only when its parameter is written as `Action<In, Out>`; a type alias or an
-  `Action` subclass falls back to a type variable.
+- A port declared with anything but `Action` or `ActionBase` reads, but `record`, `replay` and `generate`
+  with `write` refuse the class: the code they write passes `Action`s.
 - Inside a `when` arm the subject is shown with the `when`'s type (`Comparison`), not the arm's
   smart-cast case (`TooLow`).
 - The declared types are trusted: if the body contradicts them, the compiler (the edit hook's first
