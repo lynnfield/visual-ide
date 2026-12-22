@@ -45,6 +45,8 @@ class StandaloneProject private constructor(
     /** Every Kotlin source file, in path order. */
     val files: List<KtFile>,
     private val classpath: List<Path>,
+    /** Multiplatform modules' JVM test source folders ([GradleClasspath.testRoots]). */
+    val testRoots: List<Path>,
 ) : AutoCloseable {
 
     /** One `Action` class, parsed. */
@@ -66,8 +68,8 @@ class StandaloneProject private constructor(
 
     /** Every class extending `com.genovich.components.Action` or its parent `ActionBase`, parsed (design.md §2.7's grammar). */
     fun definitions(): List<Definition> {
-        val assemblies = files
-            .flatMap { file -> file.declarations.filterIsInstance<KtNamedFunction>() }
+        val functions = files.flatMap { file -> file.declarations.filterIsInstance<KtNamedFunction>() }
+        val assemblies = functions
             .filter { it.name.orEmpty().endsWith(ActionDefinition.ASSEMBLY_SUFFIX) }
         return files.flatMap { file ->
             file.declarations.filterIsInstance<KtClassOrObject>().mapNotNull { ktClass ->
@@ -83,6 +85,9 @@ class StandaloneProject private constructor(
                     .firstNotNullOfOrNull { assembly ->
                         ActionDefinition.parseAssembly(StandaloneKotlinAnalysis.parseFunction(assembly), parsed)
                     }
+                    ?: functions
+                        .filter { it.name == parsed.name && it.containingKtFile.packageFqName == file.packageFqName }
+                        .firstNotNullOfOrNull { ActionDefinition.parsePairedWiring(StandaloneKotlinAnalysis.parseFunction(it), parsed) }
                 Definition(file, withPorts ?: parsed, bodyError, ktClass)
             }
         }
@@ -129,6 +134,7 @@ class StandaloneProject private constructor(
             classpath: List<Path>,
             jvmTarget: String? = null,
             commonSourceRoots: List<Path> = emptyList(),
+            testRoots: List<Path> = emptyList(),
         ): StandaloneProject {
             // Inlining a library built for a newer JVM target than the default (1.8) is an error.
             val platform = jvmTarget?.let { JvmTarget.fromString(it) }
@@ -176,7 +182,7 @@ class StandaloneProject private constructor(
                 val files = session.modulesWithFiles.values.flatten()
                     .filterIsInstance<KtFile>()
                     .sortedBy { it.virtualFilePath }
-                return StandaloneProject(disposable, files, classpath)
+                return StandaloneProject(disposable, files, classpath, testRoots)
             } catch (t: Throwable) {
                 Disposer.dispose(disposable)
                 throw t
@@ -189,7 +195,7 @@ class StandaloneProject private constructor(
 
         /** Opens a project whose Gradle model was already read (and maybe cached: [ClasspathCache]). */
         fun open(gradle: GradleClasspath, extraSourceRoots: List<Path> = emptyList()): StandaloneProject =
-            open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget, gradle.commonSourceRoots)
+            open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget, gradle.commonSourceRoots, gradle.testRoots)
 
         private val MULTIPLATFORM = LanguageVersionSettingsImpl(
             LanguageVersion.LATEST_STABLE,

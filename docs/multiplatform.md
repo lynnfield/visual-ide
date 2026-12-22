@@ -41,6 +41,17 @@ The edit hook takes 19 s the first time with Gradle already warm, then 12 s.
 
 `MultiplatformTest` builds a small project with all of the above and opens it through its own Gradle.
 
+## Where generated tests go
+
+`record` and `replay` write next to the project's own JVM tests. A Multiplatform module has no
+`src/main/` to swap for `src/test/`, so until engine 0.3.7 they asked for `test_dir`. Now the init
+script also reports the source folder of the JVM target's `test` compilation
+(`GradleClasspath.testRoots`, usually `src/jvmTest/kotlin`), and classes anywhere under that module's
+`src/` use it. The folder doesn't have to exist yet. `test_dir` still wins when given.
+
+The classpath cache also depends on the init script now, so a new engine never reuses an answer an
+older one cached without the test folders.
+
 ## Limits
 
 - **Modules without a JVM target aren't read**, such as a wasmJs app module. Neither is code in

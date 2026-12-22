@@ -188,6 +188,46 @@ class CheckerTest {
             }
         """.trimIndent()
 
+        /** An edit form: every branch replaces one field. Screens are wired by hand, in pairs. */
+        private val editForm = """
+            package specimen.form
+
+            import com.genovich.components.Action
+            import com.genovich.components.UiState
+            import com.genovich.components.parallel
+            import kotlinx.coroutines.flow.StateFlow
+
+            data class Form(val link: String, val name: String, val error: String? = null)
+            typealias EditState = UiState<String, String>
+            class NameScreens(val edit: EditState)
+
+            class EditForm(
+                val editLink: Action<String, String>,
+                val editName: Action<String, String>,
+                val save: Action<Form, Form>,
+            ) : Action<Form, Form>() {
+                override suspend fun invoke(input: Form): Form {
+                    val step1 = parallel(
+                        input,
+                        { form -> form.copy(link = editLink(form.link), error = null) },
+                        { form -> form.copy(name = editName(form.name)) },
+                    )
+                    val saved = save(step1)
+                    return input.copy(link = saved.link)
+                }
+            }
+
+            fun EditForm(
+                editLink: Pair<Action<String, String>, StateFlow<EditState?>>,
+                editName: Pair<Action<String, String>, StateFlow<NameScreens?>>,
+                save: Action<Form, Form>,
+            ): Pair<EditForm, StateFlow<EditState?>> = EditForm(editLink.first, editName.first, save) to editLink.second
+
+            class Positional(val save: Action<Form, Form>) : Action<Form, Form>() {
+                override suspend fun invoke(input: Form): Form = save(input.copy("x"))
+            }
+        """.trimIndent()
+
         @BeforeClass
         @JvmStatic
         fun open() {
@@ -199,6 +239,7 @@ class CheckerTest {
             File(specimens, "UnitBlock.kt").writeText(unitBlock)
             File(specimens, "ActionBase.kt").writeText(actionBase)
             File(specimens, "AliasedFlows.kt").writeText(aliasedFlows)
+            File(specimens, "EditForm.kt").writeText(editForm)
             // Not functions-based (no com.genovich.components), like an Activity that wires the assembly.
             File(specimens, "Wiring.kt").writeText("package specimen\n\nfun wiring(): Int = notThere()\n")
             val repoRoot = GuessGameHeadlessTest.repoRoot
@@ -258,6 +299,61 @@ class CheckerTest {
         val reload = report.definitions.single { it.name == "Reload" }
         assertThat(reload.ports).containsEntry("load", "kotlin.Unit" to "kotlin.Int")
         assertThat(reload.outline).isEqualTo("body: Passing sequence\n  step 1: Literal Unit\n  step 2: Action load\n  step 3: Action show")
+    }
+
+    @Test
+    fun `a copy shows its source and each replaced field`() {
+        val form = report.definitions.single { it.name == "EditForm" }
+        assertThat(form.outline).isEqualTo(
+            """
+            body: Passing sequence
+              step 1: Race parallel
+                branch 1: Copy copy link, error
+                  source: Ref form
+                  link: Passing sequence
+                    step 1: Project .link
+                    step 2: Action editLink
+                  error: Literal null
+                branch 2: Copy copy name
+                  source: Ref form
+                  name: Passing sequence
+                    step 1: Project .name
+                    step 2: Action editName
+              step 2: Action save
+              step 3: Copy copy link
+                source: Ref input
+                link: Project .link
+            """.trimIndent(),
+        )
+    }
+
+    @Test
+    fun `a port paired with a flow of UiState is a T-function, one paired with other screens isn't`() {
+        assertThat(report.definitions.single { it.name == "EditForm" }.tFunctions).containsExactly("editLink")
+    }
+
+    @Test
+    fun `code generated for a form reads back the same and compiles`() {
+        val definition = project.definitions().single { it.definition.name == "EditForm" }.definition
+        val sources = temporary.newFolder("generated")
+        File(sources, "Form.kt").writeText("package specimen.form\n\ndata class Form(val link: String, val name: String, val error: String? = null)\n")
+        File(sources, "EditForm.kt").writeText("package specimen.form\n\n" + definition.generate())
+        // Recorded through the constructor, which takes both ports and no uiStateFlow.
+        File(sources, "RunJournal.kt").writeText("package specimen.form\n\n" + com.genovich.visualide.run.Recording.journalSource())
+        File(sources, "EditFormRecording.kt")
+            .writeText("package specimen.form\n\n" + com.genovich.visualide.run.Recording.generate(definition, "specimen.form", constructor = true))
+        val annotations = File(GuessGameHeadlessTest.repoRoot, "annotations/src/main/kotlin").toPath()
+        StandaloneProject.open(listOf(sources.toPath(), annotations), GuessGameHeadlessTest.componentsLibrary(), jvmTarget = "21").use { generated ->
+            generated.files.forEach { assertThat(generated.compilerErrors(it)).describedAs(it.text).isEmpty() }
+            val again = generated.definitions().single { it.definition.name == "EditForm" }
+            assertThat(again.bodyError).isNull()
+            assertThat(again.definition.generate()).isEqualTo(definition.generate())
+        }
+    }
+
+    @Test
+    fun `a copy with an unnamed field is refused`() {
+        assertThat(report.definitions.single { it.name == "Positional" }.parsed).isFalse()
     }
 
     @Test
@@ -354,7 +450,7 @@ class CheckerTest {
 
     @Test
     fun `the report reads as file, line, column, kind and message`() {
-        assertThat(report.format().lines().first()).isEqualTo("10 problems (0 compiler, 10 shape):")
+        assertThat(report.format().lines().first()).isEqualTo("11 problems (0 compiler, 11 shape):")
         assertThat(report.format())
             .contains("\n${File(specimens, "AgentNatural.kt").path}:15:38: shape: AgentNatural.invoke doesn't match")
             .doesNotContain("../")

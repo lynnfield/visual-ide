@@ -54,7 +54,7 @@ output for `demo/GuessGameDemo`.
   `Todo`) come from the class's declared types where it has them and from structural inference
   where it leaves them open (`docs/port-types.md`). A renderer shortens them for display.
 - **Kinds** are the engine's nodes: `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`,
-  `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Project`, `Literal`, plus `Todo` for an empty branch arm or race branch. `attrs` are strings:
+  `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Copy`, `Project`, `Literal`, plus `Todo` for an empty branch arm or race branch. `attrs` are strings:
   - `Action`: `port`, `tFunction` (`"true"`/`"false"`).
   - `Ref`: `name`, `source` (id of the node that binds the name, or `"input"` for the definition's own
     input).
@@ -65,6 +65,8 @@ output for `demo/GuessGameDemo`.
   - `Race`: `fqName`, and `binds` (the branch lambdas' parameter names, comma-separated) when any
     is named; its children's slots are `branch 1…N`.
   - `Project`: `property`.
+  - `Copy`: `fields` (the replaced fields' names, comma-separated); its children's slots are `source`,
+    the value copied, then each field's name.
   - `Literal`: `text` (a constant: `kotlin.Unit`, `42`, `"text"`); its label shows `Unit` for `kotlin.Unit`.
   - `Passing`: `names` (comma-separated, one per step) only when the code named a step itself
     (`val next = …`); `binds` on a loop or branch is the code's own name for its state or subject.

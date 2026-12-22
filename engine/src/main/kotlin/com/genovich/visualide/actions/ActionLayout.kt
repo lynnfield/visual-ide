@@ -83,6 +83,7 @@ interface ActionLayout : Iterable<ActionLayout> {
                 Race,
                 Construct,
                 Project,
+                Copy,
                 Literal,
                 Passing,
                 TodoStub,

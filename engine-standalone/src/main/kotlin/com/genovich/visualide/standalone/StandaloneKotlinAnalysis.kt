@@ -83,6 +83,13 @@ object StandaloneKotlinAnalysis {
         ClassId.fromString("com/genovich/components/ActionBase"),
     )
 
+    private val PAIR = ClassId.fromString("kotlin/Pair")
+    private val STATE_FLOWS = setOf(
+        ClassId.fromString("kotlinx/coroutines/flow/StateFlow"),
+        ClassId.fromString("kotlinx/coroutines/flow/MutableStateFlow"),
+    )
+    private val UI_STATE = ClassId.fromString("com/genovich/components/UiState")
+
     fun parseClass(ktClass: KtClassOrObject): ClassInfo = analyze(ktClass) {
         val symbol = ktClass.symbol as? KaNamedClassSymbol
         ClassInfo(
@@ -122,6 +129,15 @@ object StandaloneKotlinAnalysis {
             ports = ports.associateTo(LinkedHashMap()) { (name, port) -> name to port.types },
             nonActionPorts = ports.filterNot { (_, port) -> port.isAction }.mapTo(LinkedHashSet()) { (name, _) -> name },
         )
+    }
+
+    /** `Pair<port, StateFlow<UiState<…>?>>`: see [FunctionInfo.Parameter.isShownPair]. */
+    private fun KaSession.isShownPair(type: KaType): Boolean {
+        val (port, flow) = (type as? KaClassType)?.takeIf { it.classId == PAIR }
+            ?.typeArguments?.map { it.type }?.takeIf { it.size == 2 } ?: return false
+        if (port == null || portOf(port) == null) return false
+        val state = (flow as? KaClassType)?.takeIf { it.classId in STATE_FLOWS }?.typeArguments?.singleOrNull()?.type
+        return (state as? KaClassType)?.classId == UI_STATE
     }
 
     private class Port(val types: Pair<String, String>, val isAction: Boolean)
@@ -166,7 +182,11 @@ object StandaloneKotlinAnalysis {
     fun parseFunction(function: KtNamedFunction): FunctionInfo = FunctionInfo(
         name = function.name,
         parameters = function.valueParameters.map { parameter ->
-            FunctionInfo.Parameter(parameter.name, parameter.defaultValue?.let { toExpr(it) })
+            FunctionInfo.Parameter(
+                parameter.name,
+                parameter.defaultValue?.let { toExpr(it) },
+                isShownPair = analyze(parameter) { isShownPair(parameter.symbol.returnType) },
+            )
         },
         bodyExpression = invokeBodyOf(function),
     )
@@ -279,6 +299,8 @@ object StandaloneKotlinAnalysis {
             // UAST reports `port(x)` as `port.invoke(x)`: the callee is the receiver.
             receiver = if (isImplicitInvoke) expression.calleeExpression?.let { toExprIn(it) } else null,
             arguments = expression.valueArguments.mapNotNull { it.getArgumentExpression() }.map { toExprIn(it) },
+            argumentNames = expression.valueArguments.filter { it.getArgumentExpression() != null }
+                .map { it.getArgumentName()?.asName?.asString() },
             signature = when (symbol) {
                 is KaNamedFunctionSymbol -> signatureOf(symbol)
                 is KaConstructorSymbol -> signatureOf(symbol)

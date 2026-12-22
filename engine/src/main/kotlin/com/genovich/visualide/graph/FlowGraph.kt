@@ -5,6 +5,7 @@ import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.actions.Branch
 import com.genovich.visualide.actions.Construct
+import com.genovich.visualide.actions.Copy
 import com.genovich.visualide.actions.Literal
 import com.genovich.visualide.actions.EndlessLoop
 import com.genovich.visualide.actions.NodePalette
@@ -70,7 +71,7 @@ data class FlowGraph(
 
     data class Node(
         val id: String,
-        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Project`, `Literal`, or `Todo`. */
+        /** `Action`, `Passing`, `Tuple`, `Ref`, `Branch`, `ScopeCall`, `StateLoop`, `EndlessLoop`, `Race`, `Construct`, `Copy`, `Project`, `Literal`, or `Todo`. */
         val kind: String,
         val label: String,
         val parent: String?,
@@ -273,6 +274,14 @@ data class FlowGraph(
                 is Project -> {
                     attrs["property"] = layout.property
                     "Project" to ".${layout.property}"
+                }
+
+                is Copy -> {
+                    child(layout.source, 0, "source", scope)
+                    layout.fields.forEachIndexed { i, field -> child(field.value, i + 1, field.name, scope) }
+                    val names = layout.fields.joinToString { it.name }
+                    attrs["fields"] = names
+                    "Copy" to "copy $names"
                 }
 
                 is Construct -> {

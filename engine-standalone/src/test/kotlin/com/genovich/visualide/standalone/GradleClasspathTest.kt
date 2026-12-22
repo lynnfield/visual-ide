@@ -63,8 +63,9 @@ class GradleClasspathTest {
     @Test
     fun everyLineSurvivesTheCache() {
         val gradle = GradleClasspath.parse(
-            listOf("CP /a.jar", "SRC /jvmMain", "COMMON /commonMain", "JVM_TARGET 21", "SKIP :ui", "INCLUDED /components"),
+            listOf("CP /a.jar", "SRC /jvmMain", "COMMON /commonMain", "JVM_TARGET 21", "SKIP :ui", "INCLUDED /components", "TESTS /jvmTest"),
         )
+        assertThat(gradle.testRoots.map(Any::toString)).containsExactly("/jvmTest")
         assertThat(gradle.sourceRoots.map(Any::toString)).containsExactly("/jvmMain", "/commonMain")
         assertThat(gradle.commonSourceRoots.map(Any::toString)).containsExactly("/commonMain")
         assertThat(gradle.skippedModules).containsExactly(":ui")

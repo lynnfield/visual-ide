@@ -74,6 +74,27 @@ on the same library had 1 of its classes read, because the rest use `ActionBase`
 On that project: 23 classes extend `Action` or `ActionBase`. 7 are leaves, 2 are read as flows, and 14
 are refused, each with a line and a reason. JetNews reads exactly as before.
 
+## T-functions wired by hand, in pairs
+
+`generateAssembly` marks a T-function with a `Show(…)` default. Code written by hand often passes the
+port together with the flow its screen reads instead:
+
+```kotlin
+fun EditForm(
+    editLink: Pair<Action<String, String>, StateFlow<UiState<String, String>?>>,
+    save: Action<Form, Form>,
+): Pair<EditForm, StateFlow<…>> = …
+```
+
+A function named like the class, in the same package, marks a port as a T-function when its parameter
+of the same name has that type, aliases followed (`ActionDefinition.parsePairedWiring`). Only the
+type is read, not the function's body. `<Name>Assembly` is still looked at first.
+
+A pair with any other state (`StateFlow<EditScreens?>`) isn't marked: that port is a flow with screens of its
+own. Neither is one whose state is a type parameter, since nothing says it is a `UiState`.
+
+`record` builds such a class through its constructor, as any class without a generated assembly.
+
 ## A trap found on the way
 
 `ActionLayout.inferType` became a default method, and a JVM class that implements an interface with

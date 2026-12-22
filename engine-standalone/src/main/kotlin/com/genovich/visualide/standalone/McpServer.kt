@@ -351,7 +351,7 @@ class McpServer(
             properties = props(
                 pathProperty,
                 "class" to stringProperty("The Action class (its simple or fully qualified name)."),
-                "test_dir" to stringProperty("The test source directory to write into (its package folders are added). Defaults to the class's source root with src/main/ replaced by src/test/."),
+                "test_dir" to stringProperty("The test source directory to write into (its package folders are added). Defaults to the class's source root with src/main/ replaced by src/test/, or the module's JVM test folder (src/jvmTest/kotlin) in Kotlin Multiplatform."),
             ),
             required = listOf("class"),
         ) { arguments ->
@@ -369,7 +369,7 @@ class McpServer(
                 // A class wired by hand (no <Name>Assembly) is recorded through its own constructor.
                 val constructor = !hasAssembly(found)
                 val packageName = found.file.packageFqName.asString()
-                val testDir = testDirOf(root, found, arguments.string("test_dir"))
+                val testDir = testDirOf(root, found, project.testRoots, arguments.string("test_dir"))
                     ?: return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
                 val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
                 testDir.mkdirs()
@@ -432,7 +432,7 @@ class McpServer(
                 pathProperty,
                 "journal" to stringProperty("The journal file (absolute, or relative to the session's project directory)."),
                 "name" to stringProperty("The run's name in the test class (<Name><Run>ReplayTest). Defaults to the journal's file name: win.journal.json gives Win."),
-                "test_dir" to stringProperty("The test source directory to write into (its package folders are added). Defaults to the class's source root with src/main/ replaced by src/test/."),
+                "test_dir" to stringProperty("The test source directory to write into (its package folders are added). Defaults to the class's source root with src/main/ replaced by src/test/, or the module's JVM test folder (src/jvmTest/kotlin) in Kotlin Multiplatform."),
             ),
             required = listOf("journal"),
         ) { arguments ->
@@ -455,7 +455,7 @@ class McpServer(
                     return@withProject toolResult("$name's invoke body doesn't parse; run `check` and fix it first.", isError = true)
                 }
                 nonActionPorts(found)?.let { return@withProject toolResult(it, isError = true) }
-                val testDir = testDirOf(root, found, arguments.string("test_dir"))
+                val testDir = testDirOf(root, found, project.testRoots, arguments.string("test_dir"))
                     ?: return@withProject toolResult("$name isn't under src/main/; pass test_dir.", isError = true)
                 val packageName = found.file.packageFqName.asString()
                 val header = if (packageName.isEmpty()) "" else "package $packageName\n\n"
@@ -506,7 +506,6 @@ class McpServer(
             "${found.definition.name} has ports that aren't Actions (${ports.joinToString()}), so the generated code wouldn't compile. Declare them as com.genovich.components.Action first."
         }
 
-    /** Where generated test code for [found] goes: [override] (plus package folders), or its source folder under src/test/. */
     /** Whether `<Name>Assembly.kt` sits next to the class (generated wiring), else it's wired by hand. */
     private fun hasAssembly(found: StandaloneProject.Definition): Boolean =
         File(File(found.file.virtualFilePath).parentFile, "${found.definition.name}${com.genovich.visualide.actions.ActionDefinition.ASSEMBLY_SUFFIX}.kt").exists()
@@ -524,9 +523,16 @@ class McpServer(
         return counts.maxByOrNull { it.value }?.key ?: known.first()
     }
 
-    private fun testDirOf(root: Path, found: StandaloneProject.Definition, override: String?): File? {
+    /**
+     * Where generated test code for [found] goes: [override] (plus package folders), the module's JVM
+     * tests in Multiplatform ([testRoots]), or its source folder under src/test/.
+     */
+    private fun testDirOf(root: Path, found: StandaloneProject.Definition, testRoots: List<Path>, override: String?): File? {
         val packagePath = found.file.packageFqName.asString().replace('.', File.separatorChar)
         override?.let { return root.resolve(it).toFile().resolve(packagePath) }
+        // Multiplatform: `<module>/src/jvmTest/kotlin` for anything under `<module>/src`.
+        testRoots.firstOrNull { File(found.file.virtualFilePath).toPath().startsWith(it.parent.parent) }
+            ?.let { return it.toFile().resolve(packagePath) }
         val path = File(found.file.virtualFilePath).parentFile.path
         val marker = "${File.separator}src${File.separator}main${File.separator}"
         if (marker !in path) return null

@@ -173,6 +173,16 @@ class MultiplatformTest {
     }
 
     @Test
+    fun generatedTestsGoToTheJvmTests() {
+        assertThat(gradle.testRoots.map { it.toFile().relativeTo(root).path }).containsExactly("shared/src/jvmTest/kotlin")
+        val request = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"record","arguments":{"class":"Greet"}}}"""
+        val out = java.io.ByteArrayOutputStream()
+        McpServer("$request\n".reader().buffered(), java.io.PrintStream(out, true), root.toPath(), openProject = { StandaloneProject.open(gradle) }).run()
+        assertThat(File(root, "shared/src/jvmTest/kotlin/app/GreetRecording.kt")).describedAs(out.toString()).exists()
+        assertThat(File(root, "shared/src/jvmTest/kotlin/app/RunJournal.kt")).exists()
+    }
+
+    @Test
     fun comparesWithARevision() {
         fun git(vararg args: String) = assertThat(
             ProcessBuilder("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args)
