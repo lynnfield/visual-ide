@@ -215,8 +215,20 @@
     if (graph.version > 1) console.warn("visual-ide viewer: graph version", graph.version, "is newer than this viewer (1)");
     const keep = state.def && graph.definitions.find((d) => d.name === state.def.name);
     state.graph = graph;
-    showDefinition(keep || graph.definitions[0], !!keep);
+    showDefinition(keep || startOf(graph.definitions), !!keep);
     return true;
+  }
+
+  // Flows call each other through ports, and the wiring that says which class a port gets isn't in the
+  // graph. By convention a port is named after its class (`signIn` for SignIn), so match on that.
+  const sameName = (port, def) => port.name.toLowerCase() === def.name.toLowerCase();
+  const flowOfPort = (port) => state.graph.definitions.find((d) => d !== state.def && sameName(port, d));
+  const callersOf = (def) => state.graph.definitions.filter((d) => d !== def && d.ports.some((p) => sameName(p, def)));
+  // Where to start reading: a flow that runs others and that no other runs, else the first that has a flow.
+  function startOf(defs) {
+    const drawn = defs.filter((d) => !d.leaf && !d.error);
+    return drawn.find((d) => !callersOf(d).length && d.ports.some((p) => drawn.some((o) => o !== d && sameName(p, o))))
+      || drawn[0] || defs[0];
   }
 
   function showDefinition(def, keepView) {
@@ -602,11 +614,18 @@
   // ---- interaction ---------------------------------------------------------------------------
   function hook(g, n) {
     g.addEventListener("click", (ev) => { ev.stopPropagation(); select(n.id); });
-    g.addEventListener("dblclick", (ev) => { ev.stopPropagation(); if (isContainer(n)) toggleCollapse(n.id); });
+    g.addEventListener("dblclick", (ev) => {
+      ev.stopPropagation();
+      if (isContainer(n)) return toggleCollapse(n.id);
+      const port = portOf(n), flow = port && flowOfPort(port);
+      if (flow) showDefinition(flow, false);
+    });
     g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(n.id); } });
     g.addEventListener("pointerenter", () => hover(n.id, true));
     g.addEventListener("pointerleave", () => hover(n.id, false));
   }
+
+  const portOf = (n) => n.kind === "Action" && state.def.ports.find((p) => p.name === n.attrs.port) || null;
 
   function select(id) {
     state.selected = id;
@@ -714,12 +733,28 @@
   function renderTabs() {
     const box = $("defs"); box.textContent = "";
     if (!state.graph) return;
+    if (state.graph.definitions.length > MAX_TABS) { box.append(definitionPicker()); return; }
     for (const d of state.graph.definitions) {
       box.append(h("button", { role: "tab", "aria-selected": d === state.def ? "true" : "false",
         onclick: () => showDefinition(d, false) }, d.name, d.drifted ? h("span", { class: "badge warn" }, "drift") : null,
         d.leaf ? h("span", { class: "badge leaf" }, "leaf") : d.error ? h("span", { class: "badge warn" }, "error") : null));
     }
   }
+
+  // A whole app has too many definitions for a row of tabs: one list then, flows first.
+  const MAX_TABS = 8;
+  function definitionPicker() {
+    const defs = state.graph.definitions;
+    const group = (label, of) => of.length ? h("optgroup", { label }, of.map((d) =>
+      h("option", { value: String(defs.indexOf(d)) }, d.drifted ? `${d.name} (drift)` : d.name))) : null;
+    const picker = h("select", { "aria-label": "Definition", onchange: (e) => showDefinition(defs[+e.target.value], false) },
+      group("Flows", defs.filter((d) => !d.leaf && !d.error)),
+      group("Not readable as a flow", defs.filter((d) => d.error && !d.leaf)),
+      group("Leaves (no flow inside)", defs.filter((d) => d.leaf)));
+    picker.value = String(defs.indexOf(state.def));
+    return picker;
+  }
+  const flowLink = (d) => h("a", { class: "link", onclick: () => showDefinition(d, false) }, d.name);
 
   function renderSide() {
     side.textContent = "";
@@ -733,6 +768,8 @@
     const out = [h("h2", {}, def.name)];
     out.push(kv([["file", def.file], ["signature", `${def.typeParameters.length ? `<${def.typeParameters.join(", ")}>  ` : ""}${def.inputType} → ${def.outputType}`],
       ["drift", def.drifted ? "the body was edited by hand since it was generated" : null]]));
+    const callers = callersOf(def);
+    if (callers.length) out.push(h("p", {}, "Run by ", ...callers.flatMap((d, i) => i ? [", ", flowLink(d)] : [flowLink(d)])));
     if (def.leaf) out.push(h("h2", {}, "Leaf"), h("p", {}, "No Action ports: this class implements a port in plain Kotlin (a store, a repository call), so it has no flow to draw."));
     else if (def.error) out.push(h("h2", {}, "Does not parse"), h("div", { class: "error" }, def.error));
     if (def.diff) out.push(...diffPanel(def.diff));
@@ -744,7 +781,8 @@
         onmouseenter: () => highlightPort(p.name, true), onmouseleave: () => highlightPort(p.name, false) },
       h("div", {}, h("b", {}, p.name), p.tFunction ? h("span", { class: "badge" }, "T-function") : null),
       h("span", { title: `${p.inputType} → ${p.outputType}` }, `${shortType(p.inputType)} → ${shortType(p.outputType)}`),
-      p.default ? h("span", {}, `default: ${p.default}`) : null));
+      p.default ? h("span", {}, `default: ${p.default}`) : null,
+      flowOfPort(p) ? h("div", {}, "opens ", flowLink(flowOfPort(p))) : null));
     }
     const tabs = Object.keys(def.code || {});
     if (tabs.length) {
@@ -758,7 +796,7 @@
         ["loops", state.graph.palette.loops.join(", ") || "none"]]));
     }
     out.push(h("p", { style: "color:var(--muted);font-size:11px;margin-top:14px" },
-      "Click a node to inspect it, double-click a box to fold it, drag to pan, scroll or pinch to zoom."));
+      "Click a node to inspect it, double-click a box to fold it or to open the flow of the same name, drag to pan, scroll or pinch to zoom."));
     return out;
   }
 
@@ -815,11 +853,12 @@
   function nodePanel(n) {
     const def = state.def;
     const out = [h("h2", {}, n.kind), h("p", {}, KIND[n.kind] || "")];
-    const port = n.kind === "Action" && def.ports.find((p) => p.name === n.attrs.port);
+    const port = portOf(n);
     if (port && port.tFunction) {
       out.push(h("p", {}, h("span", { class: "badge" }, "T-function"), " The logic stops here and hands ",
         h("code", {}, port.inputType), " to the outside world (a screen, a user, a service), then continues with what comes back."));
     }
+    if (port && flowOfPort(port)) out.push(h("p", {}, "Opens ", flowLink(flowOfPort(port)), ", the flow of the same name (or double-click the box)."));
     const pairs = [["label", n.label], ["id", n.id], ["slot", n.slot]];
     if (n.attrs.inputType != null) pairs.push(["type", `${n.attrs.inputType} → ${n.attrs.outputType}`]);
     if (port) pairs.push(["default", port.default]);

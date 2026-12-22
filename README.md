@@ -166,6 +166,9 @@ To review a branch or a pull request as a flow, run `/visual-ide:review-flow`.
   build file changes.
 - **You want a newer version.** Run `claude plugin update visual-ide@visual-ide` in your shell.
 
+- **You work in a claude.ai project.** It needs a little setup:
+  [In a claude.ai project](docs/claude-plugin.md#in-a-claudeai-project).
+
 [Open an issue](https://github.com/lynnfield/visual-ide/issues) for anything else.
 
 ## Learn more

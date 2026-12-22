@@ -241,6 +241,7 @@ class McpServerTest {
         assertThat(audit["attrs"]!!.jsonObject["diff"]!!.jsonPrimitive.content).isEqualTo("added")
         // Hosts without MCP Apps get the same marked flow as a file.
         assertThat(changed.text()).contains("The changes drawn on the flow: file://")
+        assertThat(changed.text()).contains("publish it unchanged as a private artifact")
         assertThat(File(project, "build/visual-ide/diff.html").readText()).contains("\"diff\"").contains("audit")
 
         assertThat(missing.isError()).isTrue()

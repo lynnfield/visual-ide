@@ -2,9 +2,16 @@
 # PostToolUse on Write|Edit|MultiEdit: after Claude edits a Kotlin file in a project that uses
 # com.genovich.components, run the engine's check on that project. Problems (compiler errors in
 # functions-based files, Action bodies outside the shape) go back to Claude: exit 2 + stderr.
-# Anything else stays silent; an engine failure is shown to the user and never blocks Claude.
+# Anything else stays silent. An engine failure never blocks: the user sees it, and Claude is told that the
+# edit went unchecked and why (in a cloud session nobody else could act on it).
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 input="$(cat)"
+
+json_string() { # text -> a JSON string literal, without needing jq
+  local s="$1"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; s="${s//$'\t'/\\t}"; s="${s//$'\r'/}"
+  printf '"%s"' "$(printf '%s' "$s" | tr -d '\000-\037')"
+}
 
 # tool_input.file_path, without needing jq.
 file="$(printf '%s' "$input" | grep -o '"file_path"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n1 | sed 's/.*:[[:space:]]*"\(.*\)"$/\1/')"
@@ -42,7 +49,11 @@ case "$status" in
     grep '^visual-ide:' "$errors" >&2
     exit 1 ;;
   *)
-    printf 'visual-ide: the engine failed (exit %s); edit not checked.\n' "$status" >&2
-    grep -v '^Picked up' "$errors" | tail -n 5 >&2
-    exit 1 ;;
+    # Gradle says what is wrong between "What went wrong" and "Try"; else the end of the output.
+    reason="$(sed -n '/^\* What went wrong:/,/^\* Try:/p' "$errors" | sed '1d;/^\* Try:/d;/^$/d' | head -n 8)"
+    [[ -n "$reason" ]] || reason="$(grep -v '^Picked up' "$errors" | tail -n 5)"
+    message="visual-ide: the engine failed (exit $status); edit not checked."$'\n'"$reason"
+    json="$(json_string "$message")"
+    printf '{"systemMessage":%s,"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":%s}}\n' "$json" "$json"
+    exit 0 ;;
 esac

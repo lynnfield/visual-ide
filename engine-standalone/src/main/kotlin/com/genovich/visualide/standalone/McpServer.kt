@@ -304,7 +304,7 @@ class McpServer(
                 file.parentFile.mkdirs()
                 file.writeText(Viewer.embed(graph))
                 toolResult(
-                    "Wrote ${file.path} (${graph.definitions.size} Action ${if (graph.definitions.size == 1) "class" else "classes"}: ${graph.definitions.joinToString { it.name }}). Open it in a browser: file://${file.path}",
+                    "Wrote ${file.path} (${graph.definitions.size} Action ${if (graph.definitions.size == 1) "class" else "classes"}: ${graph.definitions.joinToString { it.name }}). ${openIt(file)}",
                     isError = false,
                     // What the MCP App draws: the viewer reads the graph from structuredContent.
                     structured = drawable { GraphJson.write(graph) },
@@ -336,7 +336,7 @@ class McpServer(
                     file.parentFile.mkdirs()
                     file.writeText(Viewer.embed(marked))
                     toolResult(
-                        diff.format(base).trimEnd() + "\n\nThe changes drawn on the flow: file://${file.path}",
+                        diff.format(base).trimEnd() + "\n\nThe changes drawn on the flow: ${openIt(file)}",
                         isError = false,
                         structured = drawable { GraphJson.write(marked) },
                     )
@@ -419,7 +419,7 @@ class McpServer(
                 file.parentFile.mkdirs()
                 file.writeText(Viewer.embed(graph))
                 toolResult(
-                    trace.format() + "\n\nThe run drawn on the flow: file://${file.path}",
+                    trace.format() + "\n\nThe run drawn on the flow: ${openIt(file)}",
                     isError = false,
                     structured = drawable { GraphJson.write(graph) },
                 )
@@ -604,6 +604,14 @@ class McpServer(
             `replay` turns it into a regression test (the replay skill).
             The shape rules are in the functions-based skill.
         """.trimIndent()
+
+        /**
+         * How the user gets to see a view written to [file]. In a cloud session the file is on a machine
+         * they have no access to, so the link alone would lead nowhere.
+         */
+        private fun openIt(file: File) =
+            "file://${file.path} (open it in a browser). If you run in the cloud, the user can't open that " +
+                "file: publish it unchanged as a private artifact, or attach it to your reply."
 
         private fun props(vararg properties: Pair<String, JsonObject>) = JsonObject(properties.toMap())
 

@@ -138,6 +138,24 @@ Releasing: the engine changed, so the version is 0.1.1 in `engine-standalone/bui
   tools need `--allowedTools` (README, "Non-interactive runs"); without it the agent fell back to
   `git diff`. The terminal shows no MCP App UI: `show_flow` answers with the file link there.
 
+## In a claude.ai project
+
+In a claude.ai project the chats run in cloud containers. What that changes (engine and plugin 0.3.8):
+
+- **The plugin comes from the account**, added on claude.ai's plugins page from the marketplace
+  `lynnfield/visual-ide`. A repository's `.claude/settings.json` doesn't add it there.
+- **The network is limited.** Android projects need `dl.google.com` among the environment's allowed
+  domains (Google's Maven repository redirects to it), also when only the JVM target is read.
+- **Maven Central answers cloud containers with HTTP 429.** `scripts/cloud-setup.sh` is a setup script
+  for the environment: it writes a Gradle init script that reads Google's mirror of Maven Central first.
+- **Submodules aren't checked out.** `prefetch` tells Claude when the build includes an empty one.
+- **`gradle-daemon-jvm.properties` with a vendor** makes Gradle download that JDK through
+  `api.foojay.io`, which the network blocks. Leave `toolchainVendor` out.
+- **The user can't open files in the container**, so `show_flow`, `flow_diff` and `trace_run` tell
+  Claude to publish the HTML they wrote as a private artifact or attach it.
+- **An engine failure reaches Claude too**, with Gradle's reason, as the hook's `additionalContext`. It
+  still never blocks.
+
 ## Limitations, feeding M4
 
 - ~~**Structural types.**~~ Done in M4's first step (`docs/port-types.md`): the class's own types

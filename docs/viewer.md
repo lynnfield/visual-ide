@@ -28,6 +28,10 @@ and to this page, not a second renderer.
   often (`×3`), steps that never ran fade, the step where the run diverged gets a red outline (where
   it stopped waiting, a dashed blue one), and the side panel lists every recorded call (port, input
   → output, T-functions marked) with a link to its box; a selected step lists its own calls.
+- **A whole app**: more than eight definitions become one list (flows, unreadable ones, leaves) instead
+  of a row of tabs, and the viewer opens on a flow that runs others and that none runs. A port with the
+  name of a flow (`signIn` and `SignIn`) links to it, as does a double-click on its box, and a flow
+  lists what runs it. That goes by the name alone: the graph doesn't say which class the wiring passes.
 - Inspector: click a node for its kind, id, slot, its input → output type, attributes and links (parent, what a
   `Ref` reads, who reads a step). With nothing selected: file, signature, drift and parse errors,
   ports, the generated Kotlin (function, assembly, UI state flow), and the classpath's palette.
