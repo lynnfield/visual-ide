@@ -252,6 +252,8 @@ data class ActionDefinition(
     companion object {
         const val INVOKE_METHOD_NAME = "invoke"
         const val COM_GENOVICH_COMPONENTS_ACTION = "com.genovich.components.Action"
+        /** `Action`'s own parent, the interface: a class extending it directly is as much a flow. */
+        const val COM_GENOVICH_COMPONENTS_ACTION_BASE = "com.genovich.components.ActionBase"
         // kotlinx.coroutines' flows, as the real components library uses (not its own types)
         const val MUTABLE_STATE_FLOW_FQN =
             "kotlinx.coroutines.flow.MutableStateFlow"
@@ -277,7 +279,10 @@ data class ActionDefinition(
          */
         fun parse(classInfo: ClassInfo): ActionDefinition? =
             classInfo
-                .takeIf { COM_GENOVICH_COMPONENTS_ACTION in it.superTypeQualifiedNames }
+                .takeIf {
+                    COM_GENOVICH_COMPONENTS_ACTION in it.superTypeQualifiedNames ||
+                        COM_GENOVICH_COMPONENTS_ACTION_BASE in it.superTypeQualifiedNames
+                }
                 ?.let {
                     val definition = ActionDefinition(
                         name = it.name ?: "Unknown",

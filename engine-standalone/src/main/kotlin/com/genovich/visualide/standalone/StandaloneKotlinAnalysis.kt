@@ -30,6 +30,7 @@ import org.jetbrains.kotlin.analysis.api.renderer.types.impl.KaTypeRendererForSo
 import org.jetbrains.kotlin.analysis.api.resolution.KaFunctionCall
 import org.jetbrains.kotlin.analysis.api.resolution.KaImplicitInvokeCall
 import org.jetbrains.kotlin.analysis.api.resolution.symbol
+import org.jetbrains.kotlin.analysis.api.signatures.KaFunctionSignature
 import org.jetbrains.kotlin.analysis.api.symbols.KaCallableSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaConstructorSymbol
 import org.jetbrains.kotlin.analysis.api.symbols.KaNamedClassSymbol
@@ -77,7 +78,10 @@ import org.jetbrains.kotlin.types.Variance
 @OptIn(KaExperimentalApi::class)
 object StandaloneKotlinAnalysis {
     private val DIAGRAM = ClassId.fromString("com/genovich/components/Diagram")
-    private val ACTION = ClassId.fromString("com/genovich/components/Action")
+    private val ACTION_TYPES = setOf(
+        ClassId.fromString("com/genovich/components/Action"),
+        ClassId.fromString("com/genovich/components/ActionBase"),
+    )
 
     fun parseClass(ktClass: KtClassOrObject): ClassInfo = analyze(ktClass) {
         val symbol = ktClass.symbol as? KaNamedClassSymbol
@@ -97,32 +101,55 @@ object StandaloneKotlinAnalysis {
     }
 
     /**
-     * The class's own types (M4): its type parameters, the `Action<In, Out>` it extends, and every
-     * primary-constructor parameter of type `Action<In, Out>` (a port). Null when it doesn't extend
-     * `Action` with both type arguments.
+     * The class's own types (M4): its type parameters, the `Action<In, Out>` (or `ActionBase`) it
+     * extends, and every primary-constructor parameter that is a port ([portOf]). Null when it
+     * doesn't extend `Action` with both type arguments.
      */
     private fun KaSession.declaredTypesOf(symbol: KaNamedClassSymbol): DeclaredTypes? {
         val (inputType, outputType) = symbol.superTypes
             .filterIsInstance<KaClassType>()
-            .firstOrNull { it.classId == ACTION }
+            .firstOrNull { it.classId in ACTION_TYPES }
             ?.let { actionTypesOf(it) }
             ?: return null
         val ports = symbol.declaredMemberScope.constructors
             .firstOrNull { it.isPrimary }
             ?.valueParameters.orEmpty()
-            .mapNotNull { parameter ->
-                (parameter.returnType as? KaClassType)
-                    ?.takeIf { it.classId == ACTION }
-                    ?.let { actionTypesOf(it) }
-                    ?.let { parameter.name.asString() to it }
-            }
-            .toMap(LinkedHashMap())
+            .mapNotNull { parameter -> portOf(parameter.returnType)?.let { parameter.name.asString() to it } }
         return DeclaredTypes(
             typeParameters = symbol.typeParameters.map { it.name.asString() },
             inputType = inputType,
             outputType = outputType,
-            ports = ports,
+            ports = ports.associateTo(LinkedHashMap()) { (name, port) -> name to port.types },
+            nonActionPorts = ports.filterNot { (_, port) -> port.isAction }.mapTo(LinkedHashSet()) { (name, _) -> name },
         )
+    }
+
+    private class Port(val types: Pair<String, String>, val isAction: Boolean)
+
+    /**
+     * [type] as a port: `Action`/`ActionBase`, or anything else a flow calls and waits for: a
+     * `suspend` function type, or a class with a `suspend operator fun invoke` (a project's own
+     * `fun interface`, a concrete `Action` class). Recognized by that shape, no name but the
+     * library's own. Without an input it takes `Unit`; several inputs show as `(A, B)`, and a call
+     * with them doesn't parse ([com.genovich.visualide.actions.Action]).
+     */
+    private fun KaSession.portOf(type: KaType): Port? {
+        if (type !is KaClassType) return null
+        if (type.classId in ACTION_TYPES) return actionTypesOf(type)?.let { Port(it, isAction = true) }
+        val (inputs, output) = when (type) {
+            is KaFunctionType -> if (type.isSuspend && !type.hasReceiver) type.parameterTypes to type.returnType else return null
+            else -> type.scope?.getCallableSignatures { it.asString() == "invoke" }.orEmpty()
+                .filterIsInstance<KaFunctionSignature<*>>()
+                .firstOrNull { (it.symbol as? KaNamedFunctionSymbol)?.run { isSuspend && isOperator } == true }
+                ?.let { invoke -> invoke.valueParameters.map { it.returnType } to invoke.returnType }
+                ?: return null
+        }
+        val input = when (inputs.size) {
+            0 -> "kotlin.Unit"
+            1 -> sourceTextOf(inputs.single())
+            else -> inputs.joinToString(prefix = "(", postfix = ")") { sourceTextOf(it) }
+        }
+        return Port(input to sourceTextOf(output), isAction = false)
     }
 
     private fun KaSession.actionTypesOf(action: KaClassType): Pair<String, String>? {

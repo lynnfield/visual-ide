@@ -25,7 +25,8 @@ import java.nio.file.Paths
  * each anchored to a line and column, with a hint for the common ways freely written Kotlin misses
  * the grammar (docs/spike-headless-parse.md's list).
  *
- * "Functions-based files" are the Kotlin files that mention `com.genovich.components`: compiler
+ * "Functions-based files" are the Kotlin files that mention `com.genovich.components`, and those with
+ * an `Action` class that reaches it through a typealias of the project's own: compiler
  * errors elsewhere are left out, because the session doesn't run the project's compiler plugins
  * (kotlinx.serialization, Parcelize, ...) and would report their synthesized members as unresolved.
  */
@@ -100,7 +101,9 @@ object Checker {
     fun isFunctionsBased(file: KtFile): Boolean = COMPONENTS_PACKAGE in file.text
 
     fun check(project: StandaloneProject, root: Path, focus: Path? = null): Report {
-        val files = project.files.filter { isFunctionsBased(it) }
+        val definitions = project.definitions()
+        val withDefinitions = definitions.mapTo(HashSet()) { it.file }
+        val files = project.files.filter { isFunctionsBased(it) || it in withDefinitions }
         val focused = focus?.toAbsolutePath()?.normalize()
         // The edited file is compiled too, functions-based or not: an edit of the Activity that wires
         // the assembly breaks the build as surely as one of an Action class.
@@ -111,7 +114,6 @@ object Checker {
                 Problem(pathOf(file), line, column, Kind.COMPILER, "${diagnostic.message} [${diagnostic.factoryName}]")
             }
         }
-        val definitions = project.definitions()
         val shapeProblems = definitions.flatMap { definition ->
             definition.bodyError?.let { shapeProblems(definition.file, definition.declaration, it) }
                 ?: inputProblems(definition.file, definition.declaration)
@@ -185,7 +187,8 @@ object Checker {
                 (failing?.let { " at `$it`" } ?: "") + ": no node parser accepts it.",
             details = parserReasons(error, chain.size),
         )
-        val hints = invoke?.let { hintsIn(it) }.orEmpty().map { (at, hint) ->
+        val portNames = declaration.primaryConstructorParameters.mapNotNullTo(HashSet()) { it.name }
+        val hints = invoke?.let { hintsIn(it, portNames) }.orEmpty().map { (at, hint) ->
             val (hintLine, hintColumn) = lineColumn(text, at)
             Problem(path, hintLine, hintColumn, Kind.SHAPE, hint)
         }
@@ -233,7 +236,13 @@ object Checker {
      * The usual ways freely written Kotlin misses the grammar, found on the PSI so each comes with
      * its own line: what the `functions-based` skill teaches, said where it went wrong.
      */
-    private fun hintsIn(invoke: KtNamedFunction): List<Pair<Int, String>> = buildList {
+    private fun hintsIn(invoke: KtNamedFunction, portNames: Set<String>): List<Pair<Int, String>> = buildList {
+        invoke.collectDescendantsOfType<KtCallExpression>().forEach {
+            val port = (it.calleeExpression as? KtNameReferenceExpression)?.getReferencedName()
+            if (port in portNames && it.valueArguments.size > 1) {
+                add(it.textOffset to "`$port` is called with ${it.valueArguments.size} inputs, but a port takes one, so the flow can't show the others. Give it one input class.")
+            }
+        }
         invoke.collectDescendantsOfType<KtBinaryExpression>().forEach {
             when (it.operationReference.getReferencedName()) {
                 "to" -> add(it.textOffset to "write the pair as a dot call, `${it.left?.text}.to(${it.right?.text})`, not infix `to`.")

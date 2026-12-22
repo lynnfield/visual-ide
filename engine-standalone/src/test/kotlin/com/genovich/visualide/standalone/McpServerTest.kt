@@ -262,6 +262,46 @@ class McpServerTest {
     }
 
     @Test
+    fun `record wraps a class whose types are ActionBase, and refuses ports that aren't Actions`() {
+        val project = demoCopy()
+        File(project, "src/main/kotlin/specimen/Based.kt").writeText(
+            """
+            package specimen
+
+            import com.genovich.components.ActionBase
+
+            class Based(val load: ActionBase<Unit, Int>, val show: ActionBase<Int, Unit>) : ActionBase<Unit, Unit> {
+                override suspend fun invoke(input: Unit) = show(load(input))
+            }
+
+            class Suspending(val load: suspend () -> Int, val show: ActionBase<Int, Unit>) : ActionBase<Unit, Unit> {
+                override suspend fun invoke(input: Unit) = show(load())
+            }
+            """.trimIndent(),
+        )
+        val (recorded, refused, generated) = serve(
+            project,
+            call(1, "record", """{"class":"Based"}"""),
+            call(2, "record", """{"class":"Suspending"}"""),
+            call(3, "generate", """{"class":"Suspending","write":true}"""),
+        )
+
+        assertThat(recorded.isError()).describedAs(recorded.text()).isFalse()
+        val roots = listOf(File(project, "src/main/kotlin").toPath(), File(GuessGameHeadlessTest.repoRoot, "annotations/src/main/kotlin").toPath()) +
+            listOf("BasedRecording.kt", "RunJournal.kt").map { File(project, "src/test/kotlin/specimen/$it").toPath() }
+        StandaloneProject.open(roots, GuessGameHeadlessTest.componentsLibrary(), "21").use { opened ->
+            val files = opened.files.filter { it.name in setOf("Based.kt", "BasedRecording.kt", "RunJournal.kt") }
+            assertThat(files).hasSize(3)
+            assertThat(files.flatMap { opened.compilerErrors(it) }).isEmpty()
+        }
+        listOf(refused, generated).forEach {
+            assertThat(it.isError()).isTrue()
+            assertThat(it.text()).startsWith("Suspending has ports that aren't Actions (load)")
+        }
+        assertThat(File(project, "src/main/kotlin/specimen/SuspendingAssembly.kt")).doesNotExist()
+    }
+
+    @Test
     fun `trace_run places the demo's recorded win on the flow, and finds where a change breaks it`() {
         val project = demoCopy()
         val (_, win, missing) = serve(

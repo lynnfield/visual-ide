@@ -103,6 +103,16 @@ class NaturalFormsTest {
     }
 
     @Test
+    fun aPortTakesOneInput() {
+        // `load()`, a `suspend () -> Out` port, ignores the value flowing in.
+        assertThat(parse(port("load", name("x")).copy(sourceText = "load()", arguments = emptyList())))
+            .isEqualTo(Passing(listOf(Literal(Literal.UNIT), Action("load"))))
+        // `remove(items, item)` has no second place for `item`: an error, not a dropped input.
+        val two = port("remove", name("items")).copy(sourceText = "remove(items, item)", arguments = listOf(name("items"), name("item")))
+        assertThat(messages(ActionLayout.parse(two).exceptionOrNull())).contains("`remove` is called with 2 inputs, a port takes one")
+    }
+
+    @Test
     fun portCallInsideAnOperatorFailsInsteadOfVanishing() {
         // `show(post.id in getFavorites(Unit))`: the IR has no operator, but keeps the call inside.
         val hidden = Opaque("post.id in getFavorites(Unit)", listOf(port("getFavorites", name("Unit"))))

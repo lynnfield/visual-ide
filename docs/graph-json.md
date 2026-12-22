@@ -17,7 +17,7 @@ output for `demo/GuessGameDemo`.
     "file": "src/main/kotlin/specimen/GuessGame.kt",   // relative to the project, or null
     "drifted": false,          // @Diagram checksum doesn't match: the body was hand-edited
     "error": null,             // why the body didn't parse (then root is null)
-                               // "leaf": true, only on a class with no Action ports (error says so)
+                               // "leaf": true, only on a class with no ports (error says so)
     "typeParameters": [],      // the class's own; ["Input", "T1", …] when it leaves types open
     "inputType": "kotlin.Int", "outputType": "kotlin.Unit",
     "ports": [ { "name": "askGuess", "inputType": "kotlin.Int", "outputType": "kotlin.Int",

@@ -190,8 +190,11 @@ the `replay` skill (`record`, `trace_run`, `replay`).
 
 ## Limits of this version
 
-- A port whose type isn't written as `Action<In, Out>` (a type alias, a subclass) gets a type
-  variable from inference instead of its real type.
+- A class extending `ActionBase` (`Action`'s parent, also through a type alias) is read as a flow. A
+  class extending a `suspend` function type is not: keep that for code that only converts or stores data.
+- A port may also be a `suspend (In) -> Out`, `suspend () -> Out`, or a type with a `suspend operator fun
+  invoke`, but it takes one input: give a port that needs two values one input class. `record`,
+  `replay` and `generate` with `write` need every port to be an `Action` or `ActionBase`.
 - Only the grammar above is read. Code outside it is not wrong Kotlin, it just has no diagram.
 - Android projects resolve through the Gradle init script; multi-module apps are untested.
 - The engine runs on Java 21+. The launcher finds one by itself (`JAVA_HOME`, `java` on PATH,

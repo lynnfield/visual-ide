@@ -13,7 +13,7 @@ class RunJournal(private val definition: String) {
     private val calls = mutableListOf<Array<String?>>()
 
     /** [action], recording every call: its input when it starts, its output (or error) when it returns. */
-    fun <I, O> port(name: String, action: com.genovich.components.Action<I, O>): com.genovich.components.Action<I, O> =
+    fun <I, O> port(name: String, action: com.genovich.components.ActionBase<I, O>): com.genovich.components.Action<I, O> =
         com.genovich.components.Action { input ->
             val call = arrayOf<String?>(name, encode(input), null, null)
             synchronized(lock) { calls += call }
@@ -28,7 +28,7 @@ class RunJournal(private val definition: String) {
         }
 
     /** [action] itself, recording what it was invoked with and what it returned. */
-    fun <I, O> run(action: com.genovich.components.Action<I, O>): com.genovich.components.Action<I, O> =
+    fun <I, O> run(action: com.genovich.components.ActionBase<I, O>): com.genovich.components.Action<I, O> =
         com.genovich.components.Action { input ->
             synchronized(lock) { this.input = encode(input) }
             action(input).also { result -> synchronized(lock) { output = encode(result) } }

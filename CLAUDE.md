@@ -73,6 +73,7 @@ question — before grepping or reading files blind:
   the edit hook, the MCP server's tools, the engine launcher and release, line-anchored checks.
 - **`docs/port-types.md`** — M4 step 1: real port types. `DeclaredTypes` on the class IR, read by the
   standalone adapter; `signature()` starts from them, generation and every graph node carry them.
+  Also which classes are flows (`Action`/`ActionBase`) and what counts as a port.
 - **`docs/flow-diff.md`** — M4 step 3: `FlowDiff` (graph tree diff, steps matched by content),
   the `flow_diff` MCP tool (working tree vs a git revision via `GitRevision`), the viewer's marks.
 - **`docs/record-replay.md`** — M5, record and replay at T-functions: the `visual-ide.journal`

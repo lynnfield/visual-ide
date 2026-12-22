@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.config.LanguageFeature
 import org.jetbrains.kotlin.config.LanguageVersion
 import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
+import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
@@ -56,20 +57,21 @@ class StandaloneProject private constructor(
         /** The class itself, for anchoring problems to lines ([Checker]). */
         val declaration: KtClassOrObject,
         /**
-         * A leaf: an `Action` with no `Action` ports, whose body is plain Kotlin over a platform
+         * A leaf: an `Action` with no ports, whose body is plain Kotlin over a platform
          * object (`store.toggle(input)`, `call.await()`). It is a port's implementation, not a flow,
          * so its body isn't parsed: [bodyError] is null and [definition] has no body.
          */
         val leaf: Boolean = false,
     )
 
-    /** Every class extending `com.genovich.components.Action`, parsed (design.md §2.7's grammar). */
+    /** Every class extending `com.genovich.components.Action` or its parent `ActionBase`, parsed (design.md §2.7's grammar). */
     fun definitions(): List<Definition> {
         val assemblies = files
             .flatMap { file -> file.declarations.filterIsInstance<KtNamedFunction>() }
             .filter { it.name.orEmpty().endsWith(ActionDefinition.ASSEMBLY_SUFFIX) }
         return files.flatMap { file ->
             file.declarations.filterIsInstance<KtClassOrObject>().mapNotNull { ktClass ->
+                if (ktClass is KtClass && ktClass.isInterface()) return@mapNotNull null // a port's type, not a flow
                 val info = StandaloneKotlinAnalysis.parseClass(ktClass)
                 val parsed = ActionDefinition.parse(info) ?: return@mapNotNull null
                 if (info.declaredTypes?.ports?.isEmpty() == true) {
@@ -212,4 +214,4 @@ class StandaloneProject private constructor(
 }
 
 /** What a leaf's flow shows instead of a body ([StandaloneProject.Definition.leaf]). */
-const val LEAF_NOTE = "a leaf: no Action ports, its body is plain Kotlin over a platform object"
+const val LEAF_NOTE = "a leaf: no ports, its body is plain Kotlin over a platform object"

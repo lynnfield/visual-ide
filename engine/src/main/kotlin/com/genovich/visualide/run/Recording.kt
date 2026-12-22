@@ -32,7 +32,10 @@ object Recording {
         val signature = definition.signature()
         val qualifiedName = if (packageName.isEmpty()) definition.name else "$packageName.${definition.name}"
         val parameters = listOf("$JOURNAL_PARAM_NAME: $JOURNAL_CLASS = $JOURNAL_CLASS(\"$qualifiedName\")") +
-            definition.assemblyParameters(signature)
+            definition.assemblyParameters(signature).map {
+                // Wired by hand, the ports at hand may be `ActionBase`s; `<Name>Assembly` takes `Action`s.
+                if (constructor) it.replaceFirst(": ${ActionDefinition.COM_GENOVICH_COMPONENTS_ACTION}<", ": ${ActionDefinition.COM_GENOVICH_COMPONENTS_ACTION_BASE}<") else it
+            }
         // Only the type variables the function's own types mention: a class that declares its port
         // types leaves inference's leftovers (a property read's fresh variable) unused, and Kotlin
         // can't infer an unused one at the call.
