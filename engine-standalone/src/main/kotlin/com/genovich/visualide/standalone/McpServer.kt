@@ -48,7 +48,7 @@ class McpServer(
     /** Opens the project rooted at a directory as it was at a git revision, its sources copied into the given scratch directory. */
     private val openAtRevision: (File, String, Path) -> StandaloneProject = { root, revision, scratch ->
         val gradle = ClasspathCache.default().read(root)
-        StandaloneProject.open(GitRevision.materialize(root, gradle.sourceRoots, revision, scratch), gradle.classpath, gradle.jvmTarget)
+        StandaloneProject.open(GitRevision.materialize(root, gradle, revision, scratch))
     },
 ) {
     private val json = Json { prettyPrint = false }

@@ -145,13 +145,14 @@ object StandaloneKotlinAnalysis {
     )
 
     /**
-     * `= expr` is that expression; `{ return expr }` too. A longer block (`{ wait(Unit); return loop(…) }`)
+     * `= expr` is that expression; `{ return expr }` too, and `{ expr }` in a `Unit` function, which
+     * needs no `return`. A longer block (`{ wait(Unit); return loop(…) }`)
      * reads as the `run { }` it means, its statements the steps, so none is dropped.
      */
     private fun invokeBodyOf(function: KtDeclarationWithBody): Expr? =
         when (val body = function.bodyExpression) {
             is KtBlockExpression -> when {
-                body.statements.size > 1 -> analyze(body) {
+                body.statements.size > 1 || body.statements.singleOrNull() is KtProperty -> analyze(body) {
                     Call(
                         sourceText = body.text,
                         resolvedName = "run",
@@ -161,7 +162,9 @@ object StandaloneKotlinAnalysis {
                         arguments = listOf(Lambda(body.text, body.statements.map { toStmt(it) })),
                     )
                 }
-                else -> body.statements.filterIsInstance<KtReturnExpression>().firstOrNull()?.returnedExpression?.let { toExpr(it) }
+                else -> body.statements.singleOrNull()
+                    ?.let { if (it is KtReturnExpression) it.returnedExpression else it }
+                    ?.let { toExpr(it) }
             }
             null -> null
             else -> toExpr(body)

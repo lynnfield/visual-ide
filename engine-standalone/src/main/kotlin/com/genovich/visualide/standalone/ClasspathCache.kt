@@ -9,7 +9,8 @@ import java.security.MessageDigest
  * cold one. The hook runs on every edit, so the result is cached on disk per project and read again
  * only when a build file changes (any `*.gradle`, `*.gradle.kts`, `gradle.properties` or
  * `*.versions.toml` under the project, outside build output). Source edits never invalidate it:
- * the analysis session reads the sources fresh each time.
+ * the analysis session reads the sources fresh each time. The exception is an included build
+ * (`includeBuild`): the project sees its jars, so an edit of its sources means building them again.
  */
 class ClasspathCache(private val directory: File) {
 
@@ -22,18 +23,13 @@ class ClasspathCache(private val directory: File) {
             if (lines.firstOrNull() == "FINGERPRINT $fingerprint") {
                 val cached = GradleClasspath.parse(lines.drop(1))
                 // A dependency jar deleted since (a Gradle cache cleanup) means read again.
-                if (cached.classpath.all { it.toFile().exists() }) return cached
+                if (cached.classpath.all { it.toFile().exists() } && lines.getOrNull(1) == sourcesLineOf(cached)) return cached
             }
         }
         val fresh = GradleClasspath.read(root)
         directory.mkdirs()
         entry.writeText(
-            buildList {
-                add("FINGERPRINT $fingerprint")
-                fresh.classpath.forEach { add("CP $it") }
-                fresh.sourceRoots.forEach { add("SRC $it") }
-                fresh.jvmTarget?.let { add("JVM_TARGET $it") }
-            }.joinToString("\n", postfix = "\n"),
+            (listOf("FINGERPRINT $fingerprint", sourcesLineOf(fresh)) + fresh.format()).joinToString("\n", postfix = "\n"),
         )
         return fresh
     }
@@ -57,6 +53,19 @@ class ClasspathCache(private val directory: File) {
                 .joinToString("\n") { "${it.relativeTo(root)} ${it.length()} ${it.lastModified()}" }
             return sha256(buildFiles)
         }
+
+        private fun sourcesLineOf(gradle: GradleClasspath) = "INCLUDED_SOURCES " + includedSourcesFingerprintOf(gradle.includedBuilds.map { it.toFile() })
+
+        /** Changes with any source or build file of the [includedBuilds]. */
+        internal fun includedSourcesFingerprintOf(includedBuilds: List<File>): String = sha256(
+            includedBuilds.sortedBy { it.path }.joinToString("\n") { build ->
+                build.walkTopDown()
+                    .onEnter { it == build || it.name !in skippedDirectories }
+                    .filter { it.isFile && (it.extension == "kt" || it.extension == "java" || isBuildFile(it.name)) }
+                    .sortedBy { it.path }
+                    .joinToString("\n") { "$it ${it.length()} ${it.lastModified()}" }
+            },
+        )
 
         private fun isBuildFile(name: String) =
             name.endsWith(".gradle") || name.endsWith(".gradle.kts") ||

@@ -31,6 +31,20 @@ class ClasspathCacheTest {
     }
 
     @Test
+    fun `a source edit in an included build changes its fingerprint`() {
+        val included = temporary.newFolder("components")
+        val source = File(included, "action/src/commonMain/kotlin/Action.kt").apply { parentFile.mkdirs(); writeText("class Action") }
+        val before = ClasspathCache.includedSourcesFingerprintOf(listOf(included))
+
+        File(included, "action/build/libs").mkdirs()
+        File(included, "action/build/libs/Generated.kt").writeText("ignored: build output")
+        assertThat(ClasspathCache.includedSourcesFingerprintOf(listOf(included))).isEqualTo(before)
+
+        source.writeText("abstract class Action")
+        assertThat(ClasspathCache.includedSourcesFingerprintOf(listOf(included))).isNotEqualTo(before)
+    }
+
+    @Test
     fun `the Gradle root is the nearest settings file up`() {
         val root = temporary.newFolder("multi")
         File(root, "settings.gradle").writeText("")

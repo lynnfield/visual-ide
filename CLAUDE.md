@@ -84,6 +84,8 @@ question — before grepping or reading files blind:
 - **`docs/jetnews.md`** — M6, JetNews with Claude as author: the engine on the real Android app
   (`lynnfield/compose-samples`), coverage numbers, the `Race`/`EndlessLoop` nodes, leaf classes, and
   the parse failures that used to drop code silently (nested port calls, statements before `return`).
+- **`docs/multiplatform.md`** — Kotlin Multiplatform projects: the JVM target's classpath, shared source
+  sets as their own analysis module, the serialization plugin, included builds, what isn't read.
 - **`docs/headless-engine.md`** — M2 itself: the `engine/` split, the `engine-standalone/` build and
   adapter, the four engine fixes, how GuessGame is verified headless, and what's left for M3.
 

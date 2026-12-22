@@ -7,14 +7,31 @@ import java.nio.file.Path
  * A Gradle project's main compile classpath, Kotlin source roots and JVM target, as Gradle itself
  * reports them: the project's own wrapper runs with an injected init script
  * (`visual-ide-classpath.init.gradle`), so its build files stay untouched and no IDE is involved.
- * JVM projects and Android modules (see the init script, and docs/spike-headless-parse.md for what
- * Android needs). Reading it runs a Gradle build: about a second with a warm daemon.
+ * JVM projects, Kotlin Multiplatform modules with a JVM target, and Android modules (see the init
+ * script, docs/spike-headless-parse.md for what Android needs and docs/multiplatform.md for
+ * Multiplatform). Reading it runs a Gradle build: about a second with a warm daemon.
  */
 data class GradleClasspath(
     val classpath: List<Path>,
     val sourceRoots: List<Path>,
     val jvmTarget: String?,
+    /** The [sourceRoots] shared between a Multiplatform module's targets (`commonMain`, ...): `expect`s live here. */
+    val commonSourceRoots: List<Path> = emptyList(),
+    /** Multiplatform modules without a JVM target (`:ui`): the engine can't read them. */
+    val skippedModules: List<String> = emptyList(),
+    /** Included builds' directories: their jars are on [classpath], so their sources can make it stale. */
+    val includedBuilds: List<Path> = emptyList(),
 ) {
+    /** The lines [parse] reads back. */
+    fun format(): List<String> = buildList {
+        classpath.forEach { add("CP $it") }
+        (sourceRoots - commonSourceRoots.toSet()).forEach { add("SRC $it") }
+        commonSourceRoots.forEach { add("COMMON $it") }
+        jvmTarget?.let { add("JVM_TARGET $it") }
+        skippedModules.forEach { add("SKIP $it") }
+        includedBuilds.forEach { add("INCLUDED $it") }
+    }
+
     companion object {
         private const val INIT_SCRIPT = "/visual-ide-classpath.init.gradle"
 
@@ -26,7 +43,11 @@ data class GradleClasspath(
             val wrapper = File(projectDir, if (isWindows) "gradlew.bat" else "gradlew")
             val command = listOf(
                 if (wrapper.exists()) wrapper.absolutePath else "gradle",
-                "-q", "--console=plain", "--init-script", initScript.path, "visualIdeClasspath",
+                "-q", "--console=plain",
+                // The task reads the project model while it runs, which the cache forbids. As a
+                // property, not `--no-configuration-cache`: a Gradle too old for it doesn't mind.
+                "-Dorg.gradle.configuration-cache=false",
+                "--init-script", initScript.path, "visualIdeClasspath",
             )
             val process = ProcessBuilder(command).directory(projectDir).redirectErrorStream(true)
                 .apply { projectJavaHome(System.getenv(), environment()) }
@@ -50,7 +71,10 @@ data class GradleClasspath(
 
         private const val PROJECT_JAVA_HOME = "VISUAL_IDE_PROJECT_JAVA_HOME"
 
-        /** The init script's output: `CP <path>`, `SRC <path>`, `JVM_TARGET <version>` lines. */
+        /**
+         * The init script's output, a line each: `CP <path>`, `SRC <path>`, `COMMON <path>` (a source
+         * root too), `JVM_TARGET <version>`, `SKIP <module>`, `INCLUDED <dir>`. Anything else is noise.
+         */
         internal fun parse(lines: List<String>): GradleClasspath {
             fun pathsOf(prefix: String) = lines
                 .filter { it.startsWith(prefix) }
@@ -58,8 +82,11 @@ data class GradleClasspath(
                 .distinct()
             return GradleClasspath(
                 classpath = pathsOf("CP "),
-                sourceRoots = pathsOf("SRC "),
+                sourceRoots = (pathsOf("SRC ") + pathsOf("COMMON ")).distinct(),
                 jvmTarget = lines.firstOrNull { it.startsWith("JVM_TARGET ") }?.removePrefix("JVM_TARGET "),
+                commonSourceRoots = pathsOf("COMMON "),
+                skippedModules = lines.filter { it.startsWith("SKIP ") }.map { it.removePrefix("SKIP ") }.distinct(),
+                includedBuilds = pathsOf("INCLUDED "),
             )
         }
 

@@ -147,8 +147,8 @@ To review a branch or a pull request as a flow, run `/visual-ide:review-flow`.
 
 ## What works today
 
-- **Kotlin with Gradle**: JVM projects and single-module Android apps. Multi-module projects are
-  untested.
+- **Kotlin with Gradle**: JVM projects, single-module Android apps, and Kotlin Multiplatform modules
+  that have a JVM target. [What isn't read](docs/multiplatform.md#limits).
 - **A real app**: [JetNews](https://github.com/lynnfield/compose-samples/tree/functions-based),
   Google's Compose sample, is rebuilt this way, and Claude added a feature to it with the plugin
   installed. [What happened](docs/jetnews.md).

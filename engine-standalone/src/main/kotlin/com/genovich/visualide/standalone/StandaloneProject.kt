@@ -16,7 +16,11 @@ import org.jetbrains.kotlin.analysis.api.standalone.buildStandaloneAnalysisAPISe
 import org.jetbrains.kotlin.analysis.project.structure.builder.buildKtLibraryModule
 import org.jetbrains.kotlin.analysis.project.structure.builder.buildKtSdkModule
 import org.jetbrains.kotlin.analysis.project.structure.builder.buildKtSourceModule
+import org.jetbrains.kotlin.config.ApiVersion
 import org.jetbrains.kotlin.config.JvmTarget
+import org.jetbrains.kotlin.config.LanguageFeature
+import org.jetbrains.kotlin.config.LanguageVersion
+import org.jetbrains.kotlin.config.LanguageVersionSettingsImpl
 import org.jetbrains.kotlin.platform.jvm.JvmPlatforms
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
@@ -112,8 +116,18 @@ class StandaloneProject private constructor(
     override fun close() = Disposer.dispose(disposable)
 
     companion object {
-        /** Opens [sourceRoots] (directories or single files) against [classpath], compiled for [jvmTarget]. */
-        fun open(sourceRoots: List<Path>, classpath: List<Path>, jvmTarget: String? = null): StandaloneProject {
+        /**
+         * Opens [sourceRoots] (directories or single files) against [classpath], compiled for [jvmTarget].
+         * [commonSourceRoots], those of them shared between a Multiplatform module's targets, are a
+         * module of their own that the rest refines, as the Kotlin compiler has it: an `expect` and its
+         * `actual` in one module is an error. They are still compiled for the JVM, against the JVM jars.
+         */
+        fun open(
+            sourceRoots: List<Path>,
+            classpath: List<Path>,
+            jvmTarget: String? = null,
+            commonSourceRoots: List<Path> = emptyList(),
+        ): StandaloneProject {
             // Inlining a library built for a newer JVM target than the default (1.8) is an error.
             val platform = jvmTarget?.let { JvmTarget.fromString(it) }
                 ?.let { JvmPlatforms.jvmPlatformByTargetVersion(it) }
@@ -121,6 +135,7 @@ class StandaloneProject private constructor(
             val disposable = Disposer.newDisposable("visual-ide-engine")
             try {
                 val session = buildStandaloneAnalysisAPISession(disposable) {
+                    registerSerializationPlugin()
                     buildKtModuleProvider {
                         this.platform = platform
                         val jdk = addModule(buildKtSdkModule {
@@ -133,10 +148,24 @@ class StandaloneProject private constructor(
                             this.platform = platform
                             libraryName = "compileClasspath"
                         })
+                        val common = commonSourceRoots.takeIf { it.isNotEmpty() }?.let { roots ->
+                            addModule(buildKtSourceModule {
+                                addSourceRoots(roots)
+                                addRegularDependency(libraries)
+                                addRegularDependency(jdk)
+                                this.platform = platform
+                                languageVersionSettings = MULTIPLATFORM
+                                moduleName = "common"
+                            })
+                        }
                         addModule(buildKtSourceModule {
-                            addSourceRoots(sourceRoots)
+                            addSourceRoots(sourceRoots - commonSourceRoots.toSet())
                             addRegularDependency(libraries)
                             addRegularDependency(jdk)
+                            if (common != null) {
+                                addDependsOnDependency(common)
+                                languageVersionSettings = MULTIPLATFORM
+                            }
                             this.platform = platform
                             moduleName = "main"
                         })
@@ -158,7 +187,13 @@ class StandaloneProject private constructor(
 
         /** Opens a project whose Gradle model was already read (and maybe cached: [ClasspathCache]). */
         fun open(gradle: GradleClasspath, extraSourceRoots: List<Path> = emptyList()): StandaloneProject =
-            open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget)
+            open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget, gradle.commonSourceRoots)
+
+        private val MULTIPLATFORM = LanguageVersionSettingsImpl(
+            LanguageVersion.LATEST_STABLE,
+            ApiVersion.LATEST_STABLE,
+            specificFeatures = mapOf(LanguageFeature.MultiPlatformProjects to LanguageFeature.State.ENABLED),
+        )
 
         /** Packages holding classes in the [classpath] jars: the headless stand-in for IntelliJ's stub index. */
         private fun packagesOf(classpath: List<Path>): Set<String> = classpath
