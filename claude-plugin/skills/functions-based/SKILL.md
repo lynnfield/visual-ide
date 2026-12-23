@@ -122,7 +122,8 @@ A port is a T-function when the assembly gives it a default of
 `com.genovich.components.Show(uiStateFlow.<port>Flow)`: calling it publishes a `UiState(input,
 callback)` to the UI and suspends until the UI calls back. Ports without a default are plain
 dependencies (pure logic, repositories, network) that the caller provides. Decide which ports are
-T-functions and pass them to `generate`.
+T-functions and pass them to `generate`. In an app wired by hand, a port is one when the code that
+builds the app hands it a `Show(…)`; the engine finds that by itself.
 
 ## Testing a flow: a scripted player answers the T-functions
 

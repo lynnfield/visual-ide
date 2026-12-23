@@ -1,5 +1,6 @@
 package com.genovich.visualide.standalone
 
+import com.genovich.visualide.actions.Show
 import com.genovich.visualide.graph.FlowGraph
 import com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtBinaryExpression
@@ -16,6 +17,7 @@ import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtObjectLiteralExpression
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtParenthesizedExpression
 import org.jetbrains.kotlin.psi.KtProperty
@@ -28,14 +30,16 @@ import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 import java.util.IdentityHashMap
 
 /**
- * Which flow each port of a flow runs, read from the code that wires the app
- * (`ManageItems(createItem = CreateItem(…))`): what lets the viewer unfold a call in place
- * (docs/graph-json.md, "Wiring").
+ * What each port of a flow is handed, read from the code that wires the app
+ * (`ManageItems(createItem = CreateItem(…), pick = Show(…))`): another flow, which lets the viewer
+ * unfold a call in place (docs/graph-json.md, "Wiring"), or the library's `Show`, which makes the port a
+ * T-function (docs/port-types.md).
  *
  * It follows expressions by name, over syntax alone: wiring often sits in a module the Analysis API
  * can't open here (a wasmJs app's `main.kt`, docs/multiplatform.md). It sees through wiring functions
  * (their arguments bound to their parameters), local `val`s and functions, `Pair`s of a flow and its UI
- * state (the flow is the first), `::invoke`, and lambdas ending in a call to a flow. Something it can't
+ * state (the flow is the first), `::invoke`, and lambdas and anonymous `Action`s ending in a call to a
+ * flow. `Show(…)` is followed the same way. Something it can't
  * read whose one piece of code is a flow (`remember { … }`, a decorator class) counts as running that
  * flow, and says so ([Target.via]). Whatever else it can't follow is left out, never guessed.
  */
@@ -48,9 +52,21 @@ internal class WiringReader(
 ) {
     class Flow(val declaration: KtClassOrObject, val ports: Set<String>)
 
+    class Wiring(
+        val flows: List<FlowGraph.WiredFlow>,
+        /** By flow, the ports handed a `Show` somewhere: the T-functions. */
+        val shown: Map<String, Set<String>>,
+        /** By flow, the ports handed another flow somewhere. */
+        val running: Map<String, Set<String>>,
+    )
+
     private sealed interface Value
-    private class Target(val flow: Int, val via: String?) : Value
-    private class LambdaValue(val lambda: KtLambdaExpression, val env: Env) : Value
+
+    /** What a port ends up calling: the flow with this index, or (null) the library's `Show`. */
+    private class Target(val flow: Int?, val via: String?) : Value
+
+    /** A lambda or an anonymous `Action`; [result] is the expression its body comes to. */
+    private class Code(val element: KtExpression, val result: KtExpression?, val env: Env) : Value
 
     /**
      * What the parameters around an expression are bound to. [site] is the call that led into a flow's
@@ -70,14 +86,16 @@ internal class WiringReader(
     private val instances = LinkedHashMap<FlowGraph.WiredFlow, Int>()
     private val known = IdentityHashMap<Env, IdentityHashMap<KtElement, Value?>>()
     private val running = ArrayDeque<KtElement>()
+    private val shownPorts = mutableMapOf<String, MutableSet<String>>()
+    private val runningPorts = mutableMapOf<String, MutableSet<String>>()
 
-    fun read(): List<FlowGraph.WiredFlow> {
+    fun read(): Wiring {
         val root = Env()
         files.forEach { file ->
             file.collectDescendantsOfType<KtCallExpression> { it.calleeName in flows || it.calleeName in functions }
                 .forEach { valueOf(it, root) }
         }
-        return withoutPartial(instances.keys.toList())
+        return Wiring(withoutPartial(instances.keys.toList()), shownPorts, runningPorts)
     }
 
     // ---- Expressions ----
@@ -98,7 +116,7 @@ internal class WiringReader(
      */
     private fun isRecursive(expression: KtExpression): Boolean {
         val last = running.indexOfLast { it === expression }
-        return last >= 0 && (running.count { it === expression } >= MAX_REENTRIES || running.drop(last + 1).none { it is KtLambdaExpression })
+        return last >= 0 && (running.count { it === expression } >= MAX_REENTRIES || running.drop(last + 1).none { it is KtLambdaExpression || it is KtObjectLiteralExpression })
     }
 
     private fun <T> running(element: KtElement, read: () -> T): T {
@@ -106,14 +124,16 @@ internal class WiringReader(
         return try { read() } finally { running.removeLast() }
     }
 
-    /** What calling [value]'s lambda comes to. */
-    private fun resultOf(value: LambdaValue): Value? =
-        running(value.lambda) { valueOf(resultOf(value.lambda.bodyExpression), value.env) }
+    /** What calling [code] comes to. */
+    private fun resultOf(code: Code): Value? = running(code.element) { valueOf(code.result, code.env) }
 
     private fun read(expression: KtExpression, env: Env): Value? = when (expression) {
         is KtParenthesizedExpression -> valueOf(expression.expression, env)
         is KtCallExpression -> call(expression, env)
-        is KtLambdaExpression -> LambdaValue(expression, env)
+        is KtLambdaExpression -> Code(expression, resultOf(expression.bodyExpression), env)
+        // `object : Action<…>() { override suspend fun invoke(input: …) = … }`
+        is KtObjectLiteralExpression -> expression.objectDeclaration.declarations.filterIsInstance<KtNamedFunction>()
+            .singleOrNull { it.name == "invoke" }?.let { Code(expression, resultOf(it.bodyExpression), env) }
         is KtNameReferenceExpression -> named(expression.getReferencedName(), expression, env)
         is KtCallableReferenceExpression ->
             if (expression.callableReference.getReferencedName() == "invoke") valueOf(expression.receiverExpression, env) else null
@@ -171,6 +191,7 @@ internal class WiringReader(
 
     private fun call(call: KtCallExpression, env: Env): Value? {
         val name = call.calleeName ?: return null
+        if (isShow(name, call)) return Target(flow = null, via = null)
         val flow = flows[name]
         // `fun CreateItem(…) = CreateItem(…)`: inside a flow's own wiring function, the class.
         val inOwnWiring = flow != null && generateSequence<PsiElement>(call) { it.parent }.any { it is KtNamedFunction && it.name == name }
@@ -178,12 +199,26 @@ internal class WiringReader(
             for (function in localFunctions(name, call) + functions[name].orEmpty()) {
                 val bindings = bind(function.valueParameters, call, env) ?: continue
                 val site = if (flow != null) env.site ?: call else null
-                valueOf(resultOf(function.bodyExpression), Env(env.bindings + bindings, site))?.let { return it }
+                val value = valueOf(resultOf(function.bodyExpression), Env(env.bindings + bindings, site)) ?: continue
+                if (value !is Code || value.element !is KtObjectLiteralExpression) return value
+                // A decorator written as a function returning an anonymous `Action`.
+                runBy(value)?.let { return Target(it.flow, it.via ?: name) }
             }
         }
         if (flow != null) return instance(name, flow, call, env)
-        (named(name, call, env) as? LambdaValue)?.let { return resultOf(it) }
+        (named(name, call, env) as? Code)?.let { return resultOf(it) }
         return wrapped(name, call, env)
+    }
+
+    /** Whether [call] is the library's `Show(…)`: by its full name, or as [call]'s file imports [name]. */
+    private fun isShow(name: String, call: KtCallExpression): Boolean {
+        val qualified = (call.parent as? KtQualifiedExpression)?.takeIf { it.selectorExpression === call }
+        if (qualified != null) return "${qualified.receiverExpression.text}.$name" == Show.SHOW_FQN
+        val imports = (call.containingFile as KtFile).importDirectives
+        val named = imports.firstOrNull { !it.isAllUnder && it.importedName?.asString() == name }
+        if (named != null) return named.importedFqName?.asString() == Show.SHOW_FQN
+        return name !in classes && name !in functions &&
+            imports.any { it.isAllUnder && "${it.importedFqName?.asString()}.$name" == Show.SHOW_FQN }
     }
 
     private fun instance(name: String, flow: Flow, call: KtCallExpression, env: Env): Value? {
@@ -198,9 +233,12 @@ internal class WiringReader(
             definition = name,
             file = pathOf(file),
             line = file.text.substring(0, site.textOffset).count { it == '\n' } + 1,
-            ports = targets.mapValues { it.value.flow },
-            via = targets.mapNotNull { (port, target) -> target.via?.let { port to it } }.toMap(),
+            ports = targets.mapNotNull { (port, target) -> target.flow?.let { port to it } }.toMap(),
+            via = targets.mapNotNull { (port, target) -> target.via?.takeIf { target.flow != null }?.let { port to it } }.toMap(),
         )
+        targets.forEach { (port, target) ->
+            (if (target.flow == null) shownPorts else runningPorts).getOrPut(name) { mutableSetOf() }.add(port)
+        }
         return Target(instances.getOrPut(wired) { instances.size }, via = null)
     }
 
@@ -233,22 +271,31 @@ internal class WiringReader(
         return if (next == null || steps > MAX_ALIASES) name else aliased(next, steps + 1)
     }
 
-    /** The flow that runs when a port is given [value]. */
+    /** What a port given [value] calls. */
     private fun runBy(value: Value?): Target? = when (value) {
         null -> null
         is Target -> value
-        is LambdaValue -> {
-            val result = resultOf(value.lambda.bodyExpression)
+        is Code -> {
             // `{ item -> editItem(items to item) }` runs editItem; `{ CreateItem(…) }` hands over a flow.
-            (calledBy(result)?.let { valueOf(it, value.env) } as? Target) ?: resultOf(value) as? Target
+            calledBy(value.result)?.let { called -> through(value) { runBy(valueOf(called, value.env)) } } ?: resultOf(value) as? Target
         }
     }
 
-    /** The `editItem` of `editItem(x)`, `editItem.invoke(x)` and, for a flow paired with its UI state, `editItem.first(x)`. */
+    /** What [code] calls may itself be code (a decorator around an anonymous `Action`); null when it calls itself. */
+    private fun through(code: Code, read: () -> Target?): Target? =
+        if (running.any { it === code.element }) null else running(code.element, read)
+
+    /**
+     * The `editItem` of `editItem(x)`, `editItem.invoke(x)` and, for a flow paired with its UI state,
+     * `editItem.first(x)`; the `Show(flow)` of `Show(flow)(x)`. An `.also { … }` after it changes nothing.
+     */
     private fun calledBy(expression: KtExpression?): KtExpression? = when (expression) {
-        is KtCallExpression -> expression.calleeExpression as? KtNameReferenceExpression
-        is KtQualifiedExpression -> expression.receiverExpression
-            .takeIf { (expression.selectorExpression as? KtCallExpression)?.calleeName in RECEIVER_PROPERTIES }
+        is KtCallExpression -> expression.calleeExpression?.takeIf { it is KtNameReferenceExpression || it is KtCallExpression }
+        is KtQualifiedExpression -> when ((expression.selectorExpression as? KtCallExpression)?.calleeName) {
+            in RECEIVER_PROPERTIES -> expression.receiverExpression
+            in SCOPE_CALLS -> calledBy(expression.receiverExpression)
+            else -> null
+        }
         else -> null
     }
 
@@ -314,7 +361,8 @@ internal class WiringReader(
     private companion object {
         const val MAX_REENTRIES = 3
         const val MAX_ALIASES = 20
-        val RECEIVER_CALLS = setOf("to", "also", "apply")
+        val SCOPE_CALLS = setOf("also", "apply")
+        val RECEIVER_CALLS = SCOPE_CALLS + "to"
         val RECEIVER_PROPERTIES = setOf("first", "invoke")
     }
 }

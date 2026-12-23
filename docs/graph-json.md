@@ -110,7 +110,9 @@ itself in `wasmJsMain`. Only syntax and names are used, because nothing resolves
 
 It follows named and positional arguments and defaults, a flow's own wiring function
 (`fun CreateItem(…) = CreateItem(…) to state`), typealiases, local and top-level `val`s and functions,
-destructured `Pair`s (the flow comes first), `::invoke`, and a lambda ending in a call to a flow.
+destructured `Pair`s (the flow comes first), `::invoke`, and a lambda or an anonymous `Action` ending in a
+call to a flow. A port handed the library's `Show(…)` along any of these is a T-function: that sets the
+port's `tFunction`, not an entry here (`docs/port-types.md`).
 Something that isn't a flow counts as running the one it is handed only if that is the one piece of code
 it takes; `via` then names it.
 

@@ -111,7 +111,7 @@ private fun run(arguments: Array<String>) {
                     ).copy(leaf = leaf)
                 },
                 palette = FlowGraph.paletteOf(project.palette()),
-                wiring = project.wiring(definitions) { path -> runCatching { root.relativize(path).toString() }.getOrElse { path.toString() } },
+                wiring = project.wiring { path -> runCatching { root.relativize(path).toString() }.getOrElse { path.toString() } },
             )
             println(GraphJson.write(flowGraph))
             return@use

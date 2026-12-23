@@ -498,7 +498,7 @@ class McpServer(
                 ).copy(leaf = leaf)
             },
             palette = FlowGraph.paletteOf(project.palette()),
-            wiring = project.wiring(definitions) { root.relativizeOrSelf(it) },
+            wiring = project.wiring { root.relativizeOrSelf(it) },
         )
     }
 

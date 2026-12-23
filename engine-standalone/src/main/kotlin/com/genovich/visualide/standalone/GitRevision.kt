@@ -44,11 +44,11 @@ object GitRevision {
 
     /** [gradle] with its source roots as they are at [revision], copied into [into]. */
     fun materialize(projectDir: File, gradle: GradleClasspath, revision: String, into: Path): GradleClasspath {
-        val copied = gradle.sourceRoots.zip(materialize(projectDir, gradle.sourceRoots, revision, into)).toMap()
+        val copied = (gradle.sourceRoots + gradle.wiringRoots).let { it.zip(materialize(projectDir, it, revision, into)).toMap() }
         return gradle.copy(
             sourceRoots = gradle.sourceRoots.map { copied.getValue(it) },
             commonSourceRoots = gradle.commonSourceRoots.map { copied.getValue(it) },
-            wiringRoots = emptyList(), // only the graph as it is now is drawn; a diff compares steps
+            wiringRoots = gradle.wiringRoots.map { copied.getValue(it) }, // which ports are T-functions, then
         )
     }
 

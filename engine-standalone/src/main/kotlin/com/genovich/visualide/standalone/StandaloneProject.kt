@@ -7,6 +7,7 @@ package com.genovich.visualide.standalone
 import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.actions.NodePalette
+import com.genovich.visualide.actions.Show
 import com.genovich.visualide.graph.FlowGraph
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.project.Project
@@ -57,7 +58,7 @@ class StandaloneProject private constructor(
     /** One `Action` class, parsed. */
     data class Definition(
         val file: KtFile,
-        /** The model, with T-function ports recovered from the class's `<Name>Assembly`, if any. */
+        /** The model, its T-function ports recovered from how the class is wired ([definitions]). */
         val definition: ActionDefinition,
         /** Why the `invoke` body didn't parse; null when it did (or there's no body). */
         val bodyError: Throwable?,
@@ -71,12 +72,38 @@ class StandaloneProject private constructor(
         val leaf: Boolean = false,
     )
 
-    /** Every class extending `com.genovich.components.Action` or its parent `ActionBase`, parsed (design.md §2.7's grammar). */
-    fun definitions(): List<Definition> {
+    /**
+     * Every class extending `com.genovich.components.Action` or its parent `ActionBase`, parsed
+     * (design.md §2.7's grammar). A port is a T-function when its `<Name>Assembly` or its wiring
+     * function's types say so, or when the app hands it a `Show` ([WiringReader]). Types alone can take a
+     * flow whose own UI state is one `UiState` for a T-function; the app handing it that flow settles it.
+     */
+    fun definitions(): List<Definition> = definitions
+
+    private val definitions by lazy {
+        parsed.map { found ->
+            val name = found.definition.name
+            val shown = wiring.shown[name].orEmpty()
+            val running = wiring.running[name].orEmpty()
+            val known = found.definition.portDefaults
+            if (shown.isEmpty() && known.keys.none { it in running }) return@map found
+            val defaults = found.definition.signature().ports.keys.mapNotNull { port ->
+                when (port) {
+                    in shown -> port to (known[port] ?: Show)
+                    in running -> null
+                    else -> known[port]?.let { port to it }
+                }
+            }
+            found.copy(definition = found.definition.copy(portDefaults = defaults.toMap()))
+        }
+    }
+
+    /** [definitions], as their own declarations have them: before the wiring is read. */
+    private val parsed: List<Definition> by lazy {
         val functions = files.flatMap { file -> file.declarations.filterIsInstance<KtNamedFunction>() }
         val assemblies = functions
             .filter { it.name.orEmpty().endsWith(ActionDefinition.ASSEMBLY_SUFFIX) }
-        return files.flatMap { file ->
+        files.flatMap { file ->
             file.declarations.filterIsInstance<KtClassOrObject>().mapNotNull { ktClass ->
                 if (ktClass is KtClass && ktClass.isInterface()) return@mapNotNull null // a port's type, not a flow
                 val info = StandaloneKotlinAnalysis.parseClass(ktClass)
@@ -99,20 +126,22 @@ class StandaloneProject private constructor(
     }
 
     /**
-     * Which flow each port of [definitions] runs, read from the code that wires them ([WiringReader]):
+     * Which flow each port of the [definitions] runs, read from the code that wires them ([WiringReader]):
      * [files], and the source folders of targets the engine can't open ([GradleClasspath.wiringRoots]),
      * whose syntax is enough. [pathOf] names a file in the result.
      */
-    fun wiring(definitions: List<Definition>, pathOf: (Path) -> String): List<FlowGraph.WiredFlow> {
+    fun wiring(pathOf: (Path) -> String): List<FlowGraph.WiredFlow> = wiring.flows.map { it.copy(file = pathOf(Path(it.file))) }
+
+    private val wiring by lazy {
         val factory = KtPsiFactory(ideaProject, markGenerated = false)
         val paths = files.associateWithTo(LinkedHashMap()) { Path(it.virtualFilePath) }
         wiringRoots.flatMap { root -> root.toFile().walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path } }
             .distinct()
             .forEach { paths[factory.createFile(it.name, it.readText().replace("\r\n", "\n"))] = it.toPath() }
-        val flows = definitions.associate { found ->
+        val flows = parsed.associate { found ->
             found.definition.name to WiringReader.Flow(found.declaration, if (found.leaf) emptySet() else found.definition.signature().ports.keys)
         }
-        return WiringReader(flows, paths.keys.toList()) { pathOf(paths.getValue(it)) }.read()
+        WiringReader(flows, paths.keys.toList()) { paths.getValue(it).toString() }.read()
     }
 
     /** The node kinds the classpath's libraries offer (design.md D9), inferred from their signatures. */
