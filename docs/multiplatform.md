@@ -56,7 +56,7 @@ older one cached without the test folders.
 
 - **Modules without a JVM target aren't read**, such as a wasmJs app module. Neither is code in
   `wasmJsMain`, where such an app wires its flows. Since 0.3.9 the syntax of that code is read for one thing:
-  which flow each port runs (`docs/graph-json.md`, "Where the wiring comes from"). The CLI lists the skipped modules; the hook says nothing about edits in them.
+  what each port is handed, a flow or (0.3.10) a `Show` (`docs/graph-json.md`, "Where the wiring comes from"). The CLI lists the skipped modules; the hook says nothing about edits in them.
 - **Android targets of a Multiplatform module aren't read.**
 - **A class extending a `suspend` function type isn't a flow**, by decision: see
   [which classes are flows](port-types.md#which-classes-are-flows-and-what-is-a-port).

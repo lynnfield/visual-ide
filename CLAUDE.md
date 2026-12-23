@@ -313,7 +313,9 @@ is the only recognized T-function binding, matched by `Show.parse`, a standalone
 dispatcher, since `Show` marks a *dependency-plane* (assembly) default value, not a function-body
 node. `ActionDefinition.parseAssembly` (design.md §2.8, `docs/example-rung7.md`) calls `Show.parse`
 per assembly parameter with a default expression, to recover `portDefaults` when a project is
-reopened — see "Dependency-plane round-trip" below. Whether T-function recognition should be
+reopened — see "Dependency-plane round-trip" below. The standalone engine also marks ports from code
+wired by hand: a `Pair` with a `UiState` flow, or a `Show(…)` handed over where the app is built
+(`WiringReader`, `docs/port-types.md`). Whether T-function recognition should be
 customizable (a registry, not one hardcoded FQN) or support multiple T-function *kinds* is an open
 hypothesis — see design.md §5.1's "Open question" note — not implemented.
 

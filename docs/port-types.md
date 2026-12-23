@@ -95,6 +95,28 @@ own. Neither is one whose state is a type parameter, since nothing says it is a 
 
 `record` builds such a class through its constructor, as any class without a generated assembly.
 
+## T-functions wired where the app is built
+
+Since engine 0.3.10 a port is also a T-function when the code that builds the app hands it the library's
+`Show`, whatever its wiring function looks like and without one:
+
+```kotlin
+val shop = Shop(browse = Browse(show = Show(connection.browse)), pay = Show(connection.pay))
+```
+
+`WiringReader` finds it while it reads which flow each port runs (`docs/graph-json.md`, "Where the wiring
+comes from"), so it follows `Show(…)` the same way: through `val`s, helpers (`fun <I, O> show() =
+Show(state) to state`), pairs, `::invoke`, lambdas, anonymous `Action`s and decorators, also in source
+folders the engine can't open. Only `com.genovich.components.Show` counts, by the file's imports or its
+full name.
+
+What the app hands a port wins over the pair's type: a flow whose own state is a single `UiState` looks
+like a T-function by type, and isn't marked when the wiring hands the port that flow. The mark is per
+definition, so a port handed `Show` in one place and a flow in another is a T-function.
+
+Before this, an app that passes `Show` straight to its flows' constructors showed no T-functions at all.
+A call to a network or database client isn't marked: in the code it is a plain `suspend` call.
+
 ## A trap found on the way
 
 `ActionLayout.inferType` became a default method, and a JVM class that implements an interface with

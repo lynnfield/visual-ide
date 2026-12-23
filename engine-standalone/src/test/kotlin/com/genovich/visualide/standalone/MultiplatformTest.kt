@@ -118,7 +118,7 @@ class MultiplatformTest {
                 plugins { kotlin("multiplatform") }
                 kotlin { js { nodejs() } }
             """)
-            write("web/src/jsMain/kotlin/Web.kt", "package web\n\nfun web(): Int = 1\n")
+            write("web/src/jsMain/kotlin/Web.kt", "package web\n\nimport com.genovich.components.Show\n\nval greet = app.Greet(load, Show(greeting))\n")
 
             gradle = GradleClasspath.read(root)
             project = StandaloneProject.open(gradle)
@@ -201,6 +201,9 @@ class MultiplatformTest {
         StandaloneProject.open(before).use { old ->
             assertThat(old.files.map { it.name }).describedAs("generated sources aren't in git: read from the build").contains("Generated.kt")
             old.files.forEach { assertThat(old.compilerErrors(it)).describedAs(it.name).isEmpty() }
+            assertThat(listOf(old, project).map { it.definitions().single { found -> found.definition.name == "Greet" }.definition.portDefaults.keys })
+                .describedAs("the revision's own wiring counts, or every T-function would look new")
+                .containsExactly(setOf("show"), setOf("show"))
         }
     }
 }

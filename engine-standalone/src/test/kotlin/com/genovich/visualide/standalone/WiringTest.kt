@@ -35,7 +35,15 @@ class WiringTest {
     }
 
     /** Reads [wiring] as a file the engine can't analyse: its other names don't resolve. */
-    private fun wiringOf(wiring: String, extra: String = ""): List<FlowGraph.WiredFlow> {
+    private fun wiringOf(wiring: String, extra: String = ""): List<FlowGraph.WiredFlow> =
+        read(wiring, extra) { project -> project.wiring { it.fileName.toString() } }
+
+    /** The ports [wiring] makes T-functions, as `Flow.port`. */
+    private fun shownIn(wiring: String, extra: String = ""): List<String> = read(wiring, extra) { project ->
+        project.definitions().flatMap { found -> found.definition.portDefaults.keys.map { "${found.definition.name}.$it" } }
+    }
+
+    private fun <T> read(wiring: String, extra: String, read: (StandaloneProject) -> T): T {
         val sources = temporary.newFolder()
         File(sources, "Flows.kt").writeText(flows)
         if (extra.isNotEmpty()) File(sources, "Extra.kt").writeText("package app\n\n$extra")
@@ -43,7 +51,7 @@ class WiringTest {
         File(app, "main.kt").writeText(wiring.trimIndent())
         return StandaloneProject.open(
             listOf(sources.toPath()), GuessGameHeadlessTest.componentsLibrary(), jvmTarget = "21", wiringRoots = listOf(app.toPath()),
-        ).use { project -> project.wiring(project.definitions()) { it.fileName.toString() } }
+        ).use(read)
     }
 
     /** `Shop(run=Manage(create=Form))`; `~x` marks a flow that arrives inside `x`. */
@@ -165,10 +173,75 @@ class WiringTest {
             val b = Shop(run = Shop(run = show(), close = Manage(Form(show()), {})), close = show())
             val loop = Shop(run = loop, close = loop)
             fun again() = Shop(run = again(), close = show())
+            val self: Action<Unit, Unit> = object : Action<Unit, Unit>() { override suspend fun invoke(input: Unit) = self(input) }
+            val selfish = Shop(run = self, close = show())
         """)
         assertThat(wiring.roots()).containsExactlyInAnyOrder(
             "Shop(run=Manage(create=Form))", "Shop(run=Shop(close=Manage(create=Form)))",
         )
+    }
+
+    @Test
+    fun `a port handed Show is a T-function, wherever the app is wired`() {
+        assertThat(shownIn("""
+            import com.genovich.components.Show
+            fun main() {
+                val ask = Show(connection.edit)
+                val shop = Shop(run = Manage(create = Form(ask), save = Show(connection.save)::invoke), close = other)
+            }
+        """)).containsExactlyInAnyOrder("Form.edit", "Manage.save")
+    }
+
+    @Test
+    fun `Show is followed through helpers, pairs, lambdas and anonymous Actions`() {
+        assertThat(shownIn("""
+            import com.genovich.components.*
+            private fun <I, O> show(): Pair<Action<I, O>, StateFlow<UiState<I, O>?>> {
+                val state = MutableStateFlow<UiState<I, O>?>(null)
+                return Show(state) to state
+            }
+            fun tracked(inner: Action<Unit, Unit>, onDone: () -> Unit) = object : Action<Unit, Unit>() {
+                override suspend fun invoke(input: Unit) = inner(input).also { onDone() }
+            }
+            fun main() {
+                val (edit, state) = show<Unit, Int>()
+                val save = show<Int, Unit>()
+                val close = object : Action<Unit, Unit>() {
+                    override suspend fun invoke(input: Unit) { Show(connection.close)(input) }
+                }
+                Shop(run = Manage(create = Form(edit), save = { save.first(it) }), close = tracked(close, { log() }))
+            }
+        """)).containsExactlyInAnyOrder("Form.edit", "Manage.save", "Shop.close")
+    }
+
+    @Test
+    fun `only the library's Show counts, by its import, its full name or an alias`() {
+        assertThat(shownIn("""
+            import other.Show
+            val shop = Shop(run = Show(a), close = com.genovich.components.Show(b))
+        """)).containsExactly("Shop.close")
+        assertThat(shownIn("""
+            import com.genovich.components.Show as Ask
+            val shop = Shop(run = Ask(a), close = Show(b))
+        """)).containsExactly("Shop.run")
+    }
+
+    @Test
+    fun `a port that runs a flow isn't a T-function, though its type says so`() {
+        val paired = """
+            import com.genovich.components.Action
+            import com.genovich.components.UiState
+            import kotlinx.coroutines.flow.StateFlow
+            fun Shop(run: Pair<Action<Unit, Unit>, StateFlow<UiState<Unit, Unit>?>>, close: Pair<Action<Unit, Unit>, StateFlow<UiState<Unit, Unit>?>>) =
+                Shop(run.first, close.first)
+        """.trimIndent()
+        assertThat(shownIn("val shop = Shop(run = Manage(create, save) to state, close = unknown())", paired))
+            .describedAs("nothing is known of `close` but its type").containsExactly("Shop.close")
+        assertThat(shownIn("""
+            import com.genovich.components.Show
+            val one = Shop(run = Manage(create, save) to state, close = unknown())
+            val two = Shop(run = Show(asked) to asked, close = unknown())
+        """, paired)).describedAs("a T-function in one place").containsExactlyInAnyOrder("Shop.run", "Shop.close")
     }
 
     @Test
