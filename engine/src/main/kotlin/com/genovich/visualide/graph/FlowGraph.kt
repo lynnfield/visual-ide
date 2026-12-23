@@ -34,7 +34,23 @@ import java.util.IdentityHashMap
 data class FlowGraph(
     val definitions: List<Definition>,
     val palette: Palette? = null,
+    /** Which flow each port runs where the app wires it; empty when no wiring could be read. */
+    val wiring: List<WiredFlow> = emptyList(),
 ) {
+    /**
+     * One flow as the app builds it (`ManageItems(createItem = CreateItem(…))`): the same definition
+     * wired in two places is two of these. [ports] holds only the ports known to run another flow,
+     * each by its index in [FlowGraph.wiring]; nothing points back to a flow that contains it.
+     */
+    data class WiredFlow(
+        val definition: String,
+        val file: String,
+        val line: Int,
+        val ports: Map<String, Int>,
+        /** For a port that gets its flow inside something else (a decorator, an adapter): that thing's name. */
+        val via: Map<String, String> = emptyMap(),
+    )
+
     data class Definition(
         val name: String,
         val file: String?,

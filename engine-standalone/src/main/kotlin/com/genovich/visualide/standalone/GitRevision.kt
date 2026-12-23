@@ -48,6 +48,7 @@ object GitRevision {
         return gradle.copy(
             sourceRoots = gradle.sourceRoots.map { copied.getValue(it) },
             commonSourceRoots = gradle.commonSourceRoots.map { copied.getValue(it) },
+            wiringRoots = emptyList(), // only the graph as it is now is drawn; a diff compares steps
         )
     }
 

@@ -487,16 +487,20 @@ class McpServer(
         },
     )
 
-    private fun flowGraphOf(root: Path, project: StandaloneProject) = FlowGraph(
-        definitions = project.definitions().map { (file, definition, bodyError, _, leaf) ->
-            FlowGraph.definitionOf(
-                definition,
-                file = root.relativizeOrSelf(Paths.get(file.virtualFilePath)),
-                error = if (leaf) LEAF_NOTE else bodyError?.let { "doesn't match the shape; run check for where and why" },
-            ).copy(leaf = leaf)
-        },
-        palette = FlowGraph.paletteOf(project.palette()),
-    )
+    private fun flowGraphOf(root: Path, project: StandaloneProject): FlowGraph {
+        val definitions = project.definitions()
+        return FlowGraph(
+            definitions = definitions.map { (file, definition, bodyError, _, leaf) ->
+                FlowGraph.definitionOf(
+                    definition,
+                    file = root.relativizeOrSelf(Paths.get(file.virtualFilePath)),
+                    error = if (leaf) LEAF_NOTE else bodyError?.let { "doesn't match the shape; run check for where and why" },
+                ).copy(leaf = leaf)
+            },
+            palette = FlowGraph.paletteOf(project.palette()),
+            wiring = project.wiring(definitions) { root.relativizeOrSelf(it) },
+        )
+    }
 
     // ---- Plumbing ----
 

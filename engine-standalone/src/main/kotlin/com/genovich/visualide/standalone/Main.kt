@@ -101,8 +101,9 @@ private fun run(arguments: Array<String>) {
     StandaloneProject.open(gradle, extraSources).use { project ->
         if (graph) {
             val root = projectDir.canonicalFile.toPath()
+            val definitions = project.definitions()
             val flowGraph = FlowGraph(
-                definitions = project.definitions().map { (file, definition, bodyError, _, leaf) ->
+                definitions = definitions.map { (file, definition, bodyError, _, leaf) ->
                     FlowGraph.definitionOf(
                         definition,
                         file = runCatching { root.relativize(Paths.get(file.virtualFile.path)).toString() }.getOrElse { file.name },
@@ -110,6 +111,7 @@ private fun run(arguments: Array<String>) {
                     ).copy(leaf = leaf)
                 },
                 palette = FlowGraph.paletteOf(project.palette()),
+                wiring = project.wiring(definitions) { path -> runCatching { root.relativize(path).toString() }.getOrElse { path.toString() } },
             )
             println(GraphJson.write(flowGraph))
             return@use
