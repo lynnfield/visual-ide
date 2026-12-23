@@ -23,6 +23,11 @@ data class GradleClasspath(
     val includedBuilds: List<Path> = emptyList(),
     /** Each Multiplatform module's JVM test source folder (`shared/src/jvmTest/kotlin`): where generated tests go. */
     val testRoots: List<Path> = emptyList(),
+    /**
+     * Source folders of Multiplatform targets the engine can't open (`wasmJsMain`, a module in
+     * [skippedModules]). An app often wires its flows there, so their syntax is read ([WiringReader]).
+     */
+    val wiringRoots: List<Path> = emptyList(),
 ) {
     /** The lines [parse] reads back. */
     fun format(): List<String> = buildList {
@@ -33,6 +38,7 @@ data class GradleClasspath(
         skippedModules.forEach { add("SKIP $it") }
         includedBuilds.forEach { add("INCLUDED $it") }
         testRoots.forEach { add("TESTS $it") }
+        wiringRoots.forEach { add("WIRING $it") }
     }
 
     companion object {
@@ -81,7 +87,7 @@ data class GradleClasspath(
         /**
          * The init script's output, a line each: `CP <path>`, `SRC <path>`, `COMMON <path>` (a source
          * root too), `JVM_TARGET <version>`, `SKIP <module>`, `INCLUDED <dir>`,
-         * `TESTS <dir>`. Anything else is noise.
+         * `TESTS <dir>`, `WIRING <dir>`. Anything else is noise.
          */
         internal fun parse(lines: List<String>): GradleClasspath {
             fun pathsOf(prefix: String) = lines
@@ -96,6 +102,7 @@ data class GradleClasspath(
                 skippedModules = lines.filter { it.startsWith("SKIP ") }.map { it.removePrefix("SKIP ") }.distinct(),
                 includedBuilds = pathsOf("INCLUDED "),
                 testRoots = pathsOf("TESTS "),
+                wiringRoots = pathsOf("WIRING "),
             )
         }
 

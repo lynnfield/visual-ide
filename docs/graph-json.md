@@ -34,7 +34,10 @@ output for `demo/GuessGameDemo`.
   "palette": { "scopes": ["com.genovich.components.whileActive"],
                "loops": ["com.genovich.components.updateLoopUntil"],
                "endlessLoops": ["com.genovich.components.updateLoop"],
-               "races": ["com.genovich.components.parallel"] }
+               "races": ["com.genovich.components.parallel"] },
+  "wiring": [ { "definition": "Shop", "file": "app/src/wasmJsMain/kotlin/main.kt", "line": 12,
+                "ports": { "createItem": 1 }, "via": { "createItem": "remember" } },
+              { "definition": "Form", "file": "…", "line": 14, "ports": {} } ]
 }
 ```
 
@@ -80,6 +83,11 @@ output for `demo/GuessGameDemo`.
   `Action` that calls it, so a renderer can draw the boundary without joining tables.
 - **Safe to inline in HTML**: `GraphJson` escapes `<` as `<`, so the JSON can sit inside a
   `<script>` element as is.
+- **Wiring** (only when some was read): which flow each port runs, as the code that builds the app has
+  it. An entry is one flow as it is built in one place, so a definition wired in two places has two. Its
+  `ports` name only the ports known to run another flow, each with that flow's index in the list; the
+  list has no cycles. `via` names what a port gets its flow inside of, when it isn't passed as it is (an
+  adapter lambda's `Adapter { … }`, a decorator class). See [below](#where-the-wiring-comes-from).
 - **Diff** (only in a `flow_diff` graph): an added or changed node has `attrs.diff` (`added`,
   `changed`), and the definition a `diff` object: `status`, `signature` (`[before, after]` or null),
   `ports` (`name`, `status`, `before`, `after`) and `nodes` (`status`, `id`, `oldId`, `kind`,
@@ -92,3 +100,20 @@ output for `demo/GuessGameDemo`.
   null when the call didn't return). See `docs/record-replay.md`.
 - **Versioning**: additive changes (new attrs, kinds, keys) keep `version: 1`; a viewer ignores what
   it doesn't know and draws an unknown kind as a plain box. A breaking change bumps `version`.
+
+## Where the wiring comes from
+
+`WiringReader` (`engine-standalone/`) reads the expressions that build flows,
+`ManageItems(createItem = CreateItem(…))`, in every source file, and also in the source folders of
+Multiplatform targets the engine can't open (`WIRING` in the init script): a wasmJs app usually wires
+itself in `wasmJsMain`. Only syntax and names are used, because nothing resolves there.
+
+It follows named and positional arguments and defaults, a flow's own wiring function
+(`fun CreateItem(…) = CreateItem(…) to state`), typealiases, local and top-level `val`s and functions,
+destructured `Pair`s (the flow comes first), `::invoke`, and a lambda ending in a call to a flow.
+Something that isn't a flow counts as running the one it is handed only if that is the one piece of code
+it takes; `via` then names it.
+
+Left out rather than guessed: a flow chosen by an `if` or `when`, one read from another object's
+property (`graph.signIn`), one from a dependency injection framework, and anything handed several flows.
+Two flow classes with the same simple name aren't told apart.

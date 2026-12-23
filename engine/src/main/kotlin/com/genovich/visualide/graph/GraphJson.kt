@@ -14,7 +14,14 @@ object GraphJson {
         "version" to FlowGraph.VERSION,
         "definitions" to definitions.map { it.toJson() },
         "palette" to palette?.let { linkedMapOf("scopes" to it.scopes, "loops" to it.loops, "endlessLoops" to it.endlessLoops, "races" to it.races) },
-    )
+    ) + (if (wiring.isEmpty()) emptyMap() else mapOf("wiring" to wiring.map { it.toJson() }))
+
+    private fun FlowGraph.WiredFlow.toJson(): Map<String, Any?> = linkedMapOf(
+        "definition" to definition,
+        "file" to file,
+        "line" to line,
+        "ports" to ports,
+    ) + (if (via.isEmpty()) emptyMap() else mapOf("via" to via))
 
     private fun FlowGraph.Definition.toJson(): Map<String, Any?> = linkedMapOf(
         "name" to name,

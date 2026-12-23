@@ -7,7 +7,9 @@ package com.genovich.visualide.standalone
 import com.genovich.visualide.actions.ActionDefinition
 import com.genovich.visualide.actions.ActionLayout
 import com.genovich.visualide.actions.NodePalette
+import com.genovich.visualide.graph.FlowGraph
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.analysis.api.analyze
 import org.jetbrains.kotlin.analysis.api.components.KaDiagnosticCheckerFilter
@@ -26,6 +28,7 @@ import org.jetbrains.kotlin.psi.KtClass
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtPsiFactory
 import java.io.File
 import java.nio.file.Path
 import java.util.zip.ZipFile
@@ -47,6 +50,8 @@ class StandaloneProject private constructor(
     private val classpath: List<Path>,
     /** Multiplatform modules' JVM test source folders ([GradleClasspath.testRoots]). */
     val testRoots: List<Path>,
+    private val ideaProject: Project,
+    private val wiringRoots: List<Path>,
 ) : AutoCloseable {
 
     /** One `Action` class, parsed. */
@@ -93,6 +98,23 @@ class StandaloneProject private constructor(
         }
     }
 
+    /**
+     * Which flow each port of [definitions] runs, read from the code that wires them ([WiringReader]):
+     * [files], and the source folders of targets the engine can't open ([GradleClasspath.wiringRoots]),
+     * whose syntax is enough. [pathOf] names a file in the result.
+     */
+    fun wiring(definitions: List<Definition>, pathOf: (Path) -> String): List<FlowGraph.WiredFlow> {
+        val factory = KtPsiFactory(ideaProject, markGenerated = false)
+        val paths = files.associateWithTo(LinkedHashMap()) { Path(it.virtualFilePath) }
+        wiringRoots.flatMap { root -> root.toFile().walkTopDown().filter { it.isFile && it.extension == "kt" }.sortedBy { it.path } }
+            .distinct()
+            .forEach { paths[factory.createFile(it.name, it.readText().replace("\r\n", "\n"))] = it.toPath() }
+        val flows = definitions.associate { found ->
+            found.definition.name to WiringReader.Flow(found.declaration, if (found.leaf) emptySet() else found.definition.signature().ports.keys)
+        }
+        return WiringReader(flows, paths.keys.toList()) { pathOf(paths.getValue(it)) }.read()
+    }
+
     /** The node kinds the classpath's libraries offer (design.md D9), inferred from their signatures. */
     fun palette(): NodePalette {
         val anchor = files.firstOrNull() ?: return NodePalette.Empty
@@ -135,6 +157,7 @@ class StandaloneProject private constructor(
             jvmTarget: String? = null,
             commonSourceRoots: List<Path> = emptyList(),
             testRoots: List<Path> = emptyList(),
+            wiringRoots: List<Path> = emptyList(),
         ): StandaloneProject {
             // Inlining a library built for a newer JVM target than the default (1.8) is an error.
             val platform = jvmTarget?.let { JvmTarget.fromString(it) }
@@ -182,7 +205,7 @@ class StandaloneProject private constructor(
                 val files = session.modulesWithFiles.values.flatten()
                     .filterIsInstance<KtFile>()
                     .sortedBy { it.virtualFilePath }
-                return StandaloneProject(disposable, files, classpath, testRoots)
+                return StandaloneProject(disposable, files, classpath, testRoots, session.project, wiringRoots)
             } catch (t: Throwable) {
                 Disposer.dispose(disposable)
                 throw t
@@ -195,7 +218,7 @@ class StandaloneProject private constructor(
 
         /** Opens a project whose Gradle model was already read (and maybe cached: [ClasspathCache]). */
         fun open(gradle: GradleClasspath, extraSourceRoots: List<Path> = emptyList()): StandaloneProject =
-            open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget, gradle.commonSourceRoots, gradle.testRoots)
+            open(gradle.sourceRoots + extraSourceRoots, gradle.classpath, gradle.jvmTarget, gradle.commonSourceRoots, gradle.testRoots, gradle.wiringRoots)
 
         private val MULTIPLATFORM = LanguageVersionSettingsImpl(
             LanguageVersion.LATEST_STABLE,

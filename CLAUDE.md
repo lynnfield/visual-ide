@@ -66,7 +66,8 @@ question — before grepping or reading files blind:
 - **`docs/spike-headless-parse.md`** — the M2 spike: the engine on the standalone Kotlin Analysis
   API, classpath from Gradle (JVM and Android), import tolerance, and the engine couplings M2 removed.
 - **`docs/graph-json.md`** — the engine's graph JSON (`visual-ide.graph` v1, `engine/…/graph/`): a
-  coordinate-free compound graph with structural node ids, what every non-IDE renderer reads.
+  coordinate-free compound graph with structural node ids, what every non-IDE renderer reads. Also the
+  `wiring` (`WiringReader`): which flow each port runs, what the viewer unfolds a call into.
 - **`docs/viewer.md`** — the standalone HTML flow viewer (`viewer/`): what it shows, the five ways a
   graph gets in (embedded, MCP Apps, postMessage, JS, file), how it reaches Claude, editing deferred.
 - **`docs/claude-plugin.md`** — M3, the Claude plugin v0 (`claude-plugin/`): the `functions-based` skill,

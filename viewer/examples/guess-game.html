@@ -88,6 +88,17 @@
   .frame rect.box { fill: var(--frame); stroke: var(--line); }
   .frame text.head { fill: var(--frame-ink); font: 600 11px var(--sans); }
   .frame text.sub { fill: var(--frame-ink); font: 11px var(--mono); }
+  /* a call unfolded in place: the function it runs, on its own ground */
+  .frame.call > rect.box { fill: var(--bg); stroke: var(--accent); stroke-width: 1.4; }
+  .frame.call > text.head { fill: var(--ink); }
+  .chip { cursor: pointer; }
+  .chip rect { fill: var(--panel); stroke: var(--accent); }
+  .chip path { stroke: var(--accent); stroke-width: 1.6; fill: none; }
+  .chip:hover rect { fill: var(--accent); } .chip:hover path { stroke: var(--panel); }
+  .node text.hiddenT { fill: var(--effect); font: 700 10px var(--sans); }
+  .runs { border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
+  .runs .where { font-family: var(--mono); font-size: 11px; color: var(--muted); word-break: break-all; }
+  .runs button { margin: 6px 6px 0 0; }
   .node { cursor: pointer; }
   .node rect.box { fill: var(--node); stroke: var(--node-line); stroke-width: 1.2; }
   .node text { fill: var(--ink); font: 13px var(--mono); pointer-events: none; }
@@ -148,6 +159,7 @@
     <button id="dir" title="Switch between left-to-right and top-to-bottom (d)">Top to bottom</button>
     <button id="zoomOut" title="Zoom out (-)">−</button>
     <button id="zoomIn" title="Zoom in (+)">+</button>
+    <button id="unfold" class="hidden" title="Unfold every call to another flow, or fold them all (u)">Unfold calls</button>
     <button id="fit" title="Fit (f)">Fit</button>
     <button id="open" title="Open a .graph.json file">Open…</button>
     <input id="file" type="file" accept=".json,application/json" class="hidden">
@@ -194,7 +206,9 @@
   const state = {
     graph: null,          // the whole graph JSON
     def: null,            // the definition shown
-    nodes: new Map(),     // id -> node
+    nodes: new Map(),     // id -> node, those of unfolded calls included (buildView)
+    edges: [],            // likewise
+    unfolded: new Map(),  // id of a call shown as the flow it runs -> which of its runs()
     selected: null,       // node id, or null for the definition itself
     collapsed: new Set(), // container ids folded to one box
     effectsOnly: false,
@@ -214,28 +228,117 @@
     if (!graph || !Array.isArray(graph.definitions)) throw new Error("not a visual-ide graph: no definitions");
     if (graph.version > 1) console.warn("visual-ide viewer: graph version", graph.version, "is newer than this viewer (1)");
     const keep = state.def && graph.definitions.find((d) => d.name === state.def.name);
-    state.graph = graph;
+    state.graph = graph; runsFrom.clear();
     showDefinition(keep || startOf(graph.definitions), !!keep);
     return true;
   }
 
-  // Flows call each other through ports, and the wiring that says which class a port gets isn't in the
-  // graph. By convention a port is named after its class (`signIn` for SignIn), so match on that.
-  const sameName = (port, def) => port.name.toLowerCase() === def.name.toLowerCase();
-  const flowOfPort = (port) => state.graph.definitions.find((d) => d !== state.def && sameName(port, d));
-  const callersOf = (def) => state.graph.definitions.filter((d) => d !== def && d.ports.some((p) => sameName(p, def)));
+  // ---- calls to other flows --------------------------------------------------------------------
+  // A flow runs another through a port. Which one is in the graph's `wiring` (docs/graph-json.md): each
+  // entry is a flow as the app builds it, and `wired` below is the entries a drawn flow may be. Where the
+  // wiring says nothing, a port named after a flow (`signIn` for SignIn) is taken to run it, as a guess.
+  const defNamed = (name) => state.graph.definitions.find((d) => d.name === name);
+  const wiringOf = (def) => (state.graph.wiring || []).flatMap((w, i) => w.definition === def.name ? [i] : []);
+  // The same flow wired the same way in two places draws the same: one choice, not two.
+  const shapeOf = (i) => { const w = state.graph.wiring[i];
+    return `${w.definition}(${Object.keys(w.ports).sort().map((p) => `${p}=${shapeOf(w.ports[p])}`)})`; };
+
+  function runsAt(def, wired, port) {
+    const found = new Map();
+    for (const i of wired) {
+      const w = state.graph.wiring[i], to = w.ports[port.name];
+      const target = to !== undefined && defNamed(state.graph.wiring[to].definition);
+      if (target && !found.has(shapeOf(to))) found.set(shapeOf(to), { def: target, wired: [to], via: (w.via || {})[port.name], at: state.graph.wiring[to] });
+    }
+    // A T-function ends at the outside world. Hand-wired ones are told by type alone, so the wiring can know
+    // better (a flow whose own state is a T-function's), but a name can't.
+    if (found.size || port.tFunction) return [...found.values()];
+    const named = state.graph.definitions.find((d) => d !== def && d.name.toLowerCase() === port.name.toLowerCase());
+    return named ? [{ def: named, wired: wiringOf(named), guess: true }] : [];
+  }
+  /** What a call on the diagram runs: usually one flow; several when the shown flow is wired differently in different places. */
+  function runs(n) {
+    const port = portOf(n);
+    return port ? n.runs || (n.runs = runsAt(n.def, n.wired, port)) : [];
+  }
+  const drawable = (run) => !!run.def.root && !run.def.error;
+  const canUnfold = (n) => n.kind === "Action" && runs(n).some(drawable);
+  /** T-functions inside what a folded call runs: folding must not hide that a step reaches the outside. */
+  function hiddenEffects(n) {
+    const count = (def, wired, above) => above.includes(def) && !wired.length || above.length > 40 ? 0
+      : def.nodes.reduce((sum, m) => {
+        const port = m.kind === "Action" && def.ports.find((p) => p.name === m.attrs.port);
+        if (!port) return sum;
+        const run = runsAt(def, wired, port)[0];
+        return sum + (port.tFunction ? 1 : run && !(run.guess && above.concat(def).includes(run.def)) ? count(run.def, run.wired, above.concat(def)) : 0);
+      }, 0);
+    if (n.hiddenT === undefined) { const run = runs(n)[0]; n.hiddenT = run ? count(run.def, run.wired, [n.def]) : 0; }
+    return n.hiddenT;
+  }
+
+  const runsFrom = new Map();  // definition -> the definitions it runs
+  const runBy = (def) => {
+    if (!runsFrom.has(def)) runsFrom.set(def, new Set(def.ports.flatMap((p) => runsAt(def, wiringOf(def), p).map((run) => run.def))));
+    return runsFrom.get(def);
+  };
+  const callersOf = (def) => state.graph.definitions.filter((d) => d !== def && runBy(d).has(def));
+
+  /**
+   * The nodes to draw: the definition's own, and inside each unfolded call (kind `Call`) those of the
+   * flow it runs. An inner node's id is the call's, a slash, and its own id there (`0.2/0.1`), so folds
+   * and the selection work at any depth and survive a reload.
+   */
+  function buildView() {
+    state.nodes = new Map(); state.edges = [];
+    if (state.def) addNodes(state.def, wiringOf(state.def), null);
+  }
+  function addNodes(def, wired, call) {
+    const at = (id) => call ? `${call.id}/${id}` : id;
+    const source = (id) => id === "input" && call ? call.id : id === "input" ? id : at(id);
+    for (const own of def.nodes) {
+      const n = { ...own, own, def, wired, call, id: at(own.id), parent: own.parent == null ? call && call.id : at(own.parent),
+        children: own.children.map(at), attrs: { ...own.attrs } };
+      if (own.attrs.source) n.attrs.source = source(own.attrs.source);
+      if (own.attrs.loop) n.attrs.loop = at(own.attrs.loop);
+      state.nodes.set(n.id, n);
+      if (!state.unfolded.has(n.id)) continue;
+      const run = runs(n)[state.unfolded.get(n.id)];
+      if (!run || !drawable(run)) { state.unfolded.delete(n.id); continue; }  // the code changed under it
+      n.kind = "Call"; n.run = run; n.children = [`${n.id}/${run.def.root}`];
+      addNodes(run.def, run.wired, n);
+    }
+    for (const e of def.edges) state.edges.push({ ...e, from: source(e.from), to: at(e.to) });
+  }
+
+  // A whole app unfolded is a big picture, not an endless one.
+  const MAX_NODES = 4000;
+  function unfoldAll() {
+    for (let found = true; found && state.nodes.size < MAX_NODES;) {
+      found = false;
+      for (const n of [...state.nodes.values()]) {
+        if (!canUnfold(n)) continue;
+        const run = runs(n).findIndex(drawable), target = runs(n)[run];
+        let above = n; // guessed from names, a flow can seem to run itself
+        while (above && above.def !== target.def) above = above.call;
+        if (target.guess && above) continue;
+        state.unfolded.set(n.id, run); found = true;
+      }
+      if (found) buildView();
+    }
+  }
+
   // Where to start reading: a flow that runs others and that no other runs, else the first that has a flow.
   function startOf(defs) {
     const drawn = defs.filter((d) => !d.leaf && !d.error);
-    return drawn.find((d) => !callersOf(d).length && d.ports.some((p) => drawn.some((o) => o !== d && sameName(p, o))))
+    return drawn.find((d) => !callersOf(d).length && drawn.some((o) => o !== d && runBy(d).has(o)))
       || drawn[0] || defs[0];
   }
 
   function showDefinition(def, keepView) {
     state.def = def || null;
-    state.nodes = new Map((def ? def.nodes : []).map((n) => [n.id, n]));
+    if (!keepView) { state.selected = null; state.collapsed.clear(); state.unfolded.clear(); }
+    buildView();
     if (state.selected && !state.nodes.has(state.selected)) state.selected = null;
-    if (!keepView) { state.selected = null; state.collapsed.clear(); }
     renderTabs();
     render();
     if (!keepView) fit();
@@ -261,10 +364,11 @@
   // A Construct of several values (`ArticleState(post, favorite)`) is a frame around them, like a pair.
   // So is a Copy: the value copied, then each replaced field's new value.
   const builds = (n) => n.kind === "Copy" || n.kind === "Construct" && n.children.length > 0;
-  const isContainer = (n) => ["Passing", "Tuple", "Race", "Branch", "StateLoop", "EndlessLoop", "ScopeCall"].includes(n.kind) || builds(n);
+  const isContainer = (n) => ["Passing", "Tuple", "Race", "Branch", "StateLoop", "EndlessLoop", "ScopeCall", "Call"].includes(n.kind) || builds(n);
   const framedPassing = (n) => { const p = n.parent && state.nodes.get(n.parent); return p && (p.kind === "Passing" || p.kind === "Tuple" || p.kind === "Race" || builds(p)); };
   const caseName = (slot) => (slot || "").replace(/^case /, "").split(".").pop();
   const LR = () => state.dir === "LR";
+  const CHIP = 16;   // the fold/unfold button on a call to another flow
   const PILL = 150;  // the `when (branch)` pill
   const sum = (xs) => xs.reduce((a, b) => a + b, 0);
   const max = (xs) => Math.max(0, ...xs);
@@ -275,8 +379,8 @@
     }
     switch (n.kind) {
       case "Action": {
-        const eff = n.attrs.tFunction === "true", types = typeLine(n);
-        return n.size = { w: Math.max(120, textWidth(n.label, MONO) + (eff ? 64 : 32), types ? textWidth(types, SMALL_MONO) + (eff ? 44 : 20) : 0),
+        const eff = n.attrs.tFunction === "true", types = typeLine(n), chip = canUnfold(n) ? CHIP + 14 : 0;
+        return n.size = { w: Math.max(120, textWidth(n.label, MONO) + (eff ? 64 : 32), types ? textWidth(types, SMALL_MONO) + (eff ? 44 : 20) : 0) + chip,
           h: (eff ? 46 : 40) + (types ? TYPE_LINE : 0) };
       }
       case "Ref": return n.size = { w: textWidth(n.label, MONO) + 38, h: 28 };
@@ -306,6 +410,10 @@
           h: Math.max(46, sum(cs.map((c) => c.h + CASE)) + GAP * Math.max(0, cs.length - 1)) + 2 * PAD, cols };
         return n.size = { w: Math.max(160, cols.reduce((a, c) => a + c, 0) + GAP * Math.max(0, cs.length - 1)) + 2 * PAD,
           h: 40 + GAP + CASE + Math.max(0, ...cs.map((c) => c.h)) + PAD, cols };
+      }
+      case "Call": {
+        const s = measure(kids(n)[0]);
+        return n.size = { w: Math.max(s.w + 2 * PAD, textWidth(n.label, "600 11px system-ui") + textWidth(callLine(n), SMALL_MONO) + CHIP + 50), h: s.h + HEAD + PAD };
       }
       case "StateLoop": case "EndlessLoop": case "ScopeCall": {
         const c = kids(n)[0]; const s = c ? measure(c) : { w: 90, h: 32 };
@@ -366,6 +474,9 @@
         });
         break;
       }
+      case "Call":
+        place(cs[0], x + (n.size.w - cs[0].size.w) / 2, y + HEAD);
+        break;
       case "StateLoop": case "EndlessLoop": case "ScopeCall":
         if (cs[0] && LR()) place(cs[0], x + (n.size.w - cs[0].size.w) / 2, y + HEAD + 8);
         else if (cs[0]) place(cs[0], x + GUTTER + PAD + (n.size.w - GUTTER - 2 * PAD - cs[0].size.w) / 2, y + HEAD + 8);
@@ -373,6 +484,7 @@
     }
   }
 
+  const callLine = (n) => `${n.run.def.name}  ${shortType(n.run.def.inputType)} → ${shortType(n.run.def.outputType)}`;
   function headOf(n) {
     if (n.kind === "StateLoop" || n.kind === "EndlessLoop") return `${n.label}  { state -> }`;
     if (n.kind === "ScopeCall") return `${n.label} { }`;
@@ -400,7 +512,9 @@
     if (!state.def) return;
     layers.frames = el("g", {}, world); layers.edges = el("g", {}, world);
     layers.nodes = el("g", {}, world); layers.values = el("g", {}, world);
-    const def = state.def;
+    const def = state.def, callable = [...state.nodes.values()].some((n) => n.kind === "Call" || canUnfold(n));
+    $("unfold").classList.toggle("hidden", !callable);
+    $("unfold").textContent = state.unfolded.size ? "Fold calls" : "Unfold calls";
     const root = def.root && state.nodes.get(def.root);
 
     // Entry and exit pills: the definition's own input and output.
@@ -437,7 +551,7 @@
       state.inputAnchor = { x: w / 2, y: 30 };
     }
 
-    for (const e of def.edges) if (e.kind === "value") drawValue(e);
+    for (const e of state.edges) if (e.kind === "value") drawValue(e);
     // flow_diff marks: added and changed boxes (removed ones have no box; the side panel lists them).
     world.querySelectorAll(".node[data-id], .frame[data-id]").forEach((g) => {
       const n = state.nodes.get(g.dataset.id);
@@ -450,6 +564,11 @@
       world.querySelectorAll(".node[data-id], .frame[data-id]").forEach((g) => {
         const id = g.dataset.id, n = state.nodes.get(id);
         if (!n) return;
+        if (n.call) {  // the recording is of the outer flow: inside a call, only whether it ran at all is known
+          let outer = n.call; while (outer.call) outer = outer.call;
+          if (!visits[outer.id]) g.classList.add("run-skipped");
+          return;
+        }
         if (!visits[id]) { g.classList.add("run-skipped"); return; }
         if (g.classList.contains("node") && n.x !== undefined && !isContainer(n)) {
           text(g, n.x + n.size.w - 4, n.y - 4, `×${visits[id]}`, "runCount", "end");
@@ -463,12 +582,22 @@
     applyHighlights();
   }
 
-  function frame(n, head, sub) {
+  function frame(n, head, sub, indent = 0) {
     const g = el("g", { class: "frame", "data-id": n.id }, layers.frames);
     el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: 10 }, g);
-    if (head) text(g, n.x + 10, n.y + 15, head, "head", "start");
-    if (sub) text(g, n.x + 10 + textWidth(head, "600 11px system-ui") + 10, n.y + 15, sub, "sub", "start");
-    hook(g, n); return g;
+    if (head) text(g, n.x + 10 + indent, n.y + 15, head, "head", "start");
+    if (sub) text(g, n.x + 10 + indent + textWidth(head, "600 11px system-ui") + 10, n.y + 15, sub, "sub", "start");
+    hook(g, n); els.set(n.id, g); return g;
+  }
+
+  /** The button that unfolds a call into the flow it runs, or folds it back. */
+  function chip(n, x, y, parent) {
+    const open = n.kind === "Call", g = el("g", { class: "chip" }, parent), m = CHIP / 2;
+    el("title", {}, g).textContent = open ? `Fold ${n.run.def.name}` : `Unfold ${runs(n).find(drawable).def.name} here`;
+    el("rect", { x, y, width: CHIP, height: CHIP, rx: 4 }, g);
+    el("path", { d: `M${x + 4},${y + m} H${x + CHIP - 4}` + (open ? "" : ` M${x + m},${y + 4} V${y + CHIP - 4}`) }, g);
+    g.addEventListener("click", (ev) => { ev.stopPropagation(); if (!moved) toggleCall(n.id); });
+    g.addEventListener("dblclick", (ev) => ev.stopPropagation());
   }
 
   function draw(n) {
@@ -480,7 +609,20 @@
     }
     const cs = kids(n);
     switch (n.kind) {
-      case "Action": return drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "", null, typeLine(n));
+      case "Action": {
+        const g = drawLeaf(n, layers.nodes, n.attrs.tFunction === "true" ? "effect" : "", null, typeLine(n));
+        if (canUnfold(n)) {
+          chip(n, n.x + n.size.w - CHIP - 8, n.y + n.size.h - CHIP - 8, g);
+          if (hiddenEffects(n) && n.attrs.tFunction !== "true") text(g, n.x + n.size.w - 8, n.y + 10, `${hiddenEffects(n)}×T`, "hiddenT", "end");
+        }
+        return;
+      }
+      case "Call": {
+        const g = frame(n, n.label, callLine(n), CHIP + 6);
+        g.classList.add("call");
+        chip(n, n.x + 8, n.y + 7, g);  // on the left: in sight even when the flow is wider than the stage
+        draw(cs[0]); return;
+      }
       case "Ref": return drawLeaf(n, layers.nodes, "ref", `↖ ${n.label}`);
       case "Literal": return drawLeaf(n, layers.nodes, "ref", n.label);
       case "Construct": case "Copy": {
@@ -560,16 +702,17 @@
     const g = el("g", { class: `node ${cls}`, "data-id": n.id, tabindex: n.kind === "Endpoint" || n.id === "_empty" ? -1 : 0, role: "button",
       "aria-label": `${n.kind} ${n.label}` }, parent);
     el("rect", { class: "box", x: n.x, y: n.y, width: n.size.w, height: n.size.h, rx: n.kind === "Ref" || n.kind === "Literal" || n.kind === "Construct" || n.kind === "Endpoint" ? n.size.h / 2 : 7 }, g);
+    const room = canUnfold(n) ? CHIP + 14 : 0;  // for its chip
     if (cls.split(" ").includes("effect")) {
       // The T-function boundary: this call leaves the logic and waits on the outside world.
       text(g, n.x + 10, n.y + n.size.h / 2, "T", "tag", "start");
       el("line", { x1: n.x + 24, y1: n.y + 6, x2: n.x + 24, y2: n.y + n.size.h - 6, stroke: "var(--effect)", "stroke-width": 1.2 }, g);
       text(g, n.x + n.size.w - 8, n.y + 9, "outside", "small", "end");
-      const cx = n.x + 24 + (n.size.w - 24) / 2, cy = n.y + n.size.h / 2 + 2;
+      const cx = n.x + 24 + (n.size.w - 24 - room) / 2, cy = n.y + n.size.h / 2 + 2;
       text(g, cx, types ? cy - TYPE_LINE / 2 : cy, label || n.label);
       if (types) text(g, cx, cy + TYPE_LINE / 2 + 2, types, "types");
     } else {
-      const cx = n.x + n.size.w / 2, cy = n.y + n.size.h / 2;
+      const cx = n.x + (n.size.w - room) / 2, cy = n.y + n.size.h / 2;
       text(g, cx, types ? cy - TYPE_LINE / 2 : cy, label || n.label);
       if (types) text(g, cx, cy + TYPE_LINE / 2 + 2, types, "types");
     }
@@ -585,6 +728,7 @@
     const n = state.nodes.get(id);
     if (!n || n.x === undefined) return null;
     if (n.kind === "StateLoop" || n.kind === "EndlessLoop") return { x: n.x + 14, y: n.y + 15 };  // binds `state`: its header
+    if (n.kind === "Call") return { x: n.x + 14, y: n.y + 23 };  // binds the inner flow's input
     if (n.kind === "Branch" && n.pill) return { x: n.pill.x + PILL, y: n.pill.y + 15 };
     return { x: n.x + n.size.w, y: n.y + n.size.h / 2 };
   }
@@ -616,23 +760,24 @@
     g.addEventListener("click", (ev) => { ev.stopPropagation(); select(n.id); });
     g.addEventListener("dblclick", (ev) => {
       ev.stopPropagation();
+      if (n.kind === "Call" || canUnfold(n)) return toggleCall(n.id);
       if (isContainer(n)) return toggleCollapse(n.id);
-      const port = portOf(n), flow = port && flowOfPort(port);
-      if (flow) showDefinition(flow, false);
+      if (runs(n).length) showDefinition(runs(n)[0].def, false);  // a leaf, or a flow that doesn't read: nothing to unfold
     });
     g.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(n.id); } });
     g.addEventListener("pointerenter", () => hover(n.id, true));
     g.addEventListener("pointerleave", () => hover(n.id, false));
   }
 
-  const portOf = (n) => n.kind === "Action" && state.def.ports.find((p) => p.name === n.attrs.port) || null;
+  const portOf = (n) => (n.kind === "Action" || n.kind === "Call") && n.def && n.def.ports.find((p) => p.name === n.attrs.port) || null;
 
   function select(id) {
     state.selected = id;
     applyHighlights();
     renderSide();
     const node = id && state.nodes.get(id);
-    const message = { type: "visual-ide.select", definition: state.def && state.def.name, node: node || null };
+    // A node inside an unfolded call is reported as the flow it belongs to has it; `path` is its id on this diagram.
+    const message = { type: "visual-ide.select", definition: node ? node.def.name : state.def && state.def.name, node: node ? node.own : null, path: node ? node.id : null };
     listeners.forEach((f) => { try { f(message); } catch (e) { console.error(e); } });
     if (window.parent !== window) window.parent.postMessage(message, "*");
   }
@@ -640,6 +785,33 @@
   function toggleCollapse(id) {
     state.collapsed.has(id) ? state.collapsed.delete(id) : state.collapsed.add(id);
     render(); renderSide();
+  }
+
+  /** Unfolds a call in place (into its [which]th run, when it has several) or folds it, without moving the box under the pointer. */
+  function toggleCall(id, which) {
+    const n = state.nodes.get(id), shown = n.x !== undefined && { x: n.x, y: n.y };
+    if (n.kind === "Call" && which === undefined) state.unfolded.delete(id);
+    else state.unfolded.set(id, which === undefined ? runs(n).findIndex(drawable) : which);
+    buildView();
+    if (state.selected && !state.nodes.has(state.selected)) state.selected = id;  // it was inside
+    render(); renderSide();
+    const now = state.nodes.get(id), v = state.view;
+    if (!shown || now.x === undefined) return;
+    v.x += (shown.x - now.x) * v.k; v.y += (shown.y - now.y) * v.k;
+    // Bring what unfolded into sight, its start first when it's larger than the stage.
+    const r = stage.getBoundingClientRect(), m = 16;
+    const into = (at, size, room) => Math.max(m, Math.min(at, room - m - size));
+    if (now.kind === "Call") {
+      const x = v.x + now.x * v.k, y = v.y + now.y * v.k;
+      v.x += into(x, now.size.w * v.k, r.width) - x; v.y += into(y, now.size.h * v.k, r.height) - y;
+    }
+    state.userMoved = true;
+    applyView();
+  }
+  function toggleCalls() {
+    if (state.unfolded.size) { state.unfolded.clear(); buildView(); } else unfoldAll();
+    if (state.selected && !state.nodes.has(state.selected)) state.selected = null;
+    render(); renderSide(); fit();
   }
 
   function hover(id, on) {
@@ -658,7 +830,7 @@
     world.querySelectorAll("path.value").forEach((p) => p.classList.toggle("show", state.allValues || related(p)));
     world.querySelectorAll(".node, .frame").forEach((g) => {
       const n = state.nodes.get(g.dataset.id);
-      const keep = !state.effectsOnly || !n || (n.kind === "Action" && n.attrs.tFunction === "true") ||
+      const keep = !state.effectsOnly || !n || (n.kind === "Action" && (n.attrs.tFunction === "true" || hiddenEffects(n) > 0)) ||
         (isContainer(n) && (!state.collapsed.has(n.id) || countEffects(n) > 0));
       g.classList.toggle("dim", !keep);
     });
@@ -666,7 +838,7 @@
 
   function highlightPort(name, on) {
     for (const n of state.nodes.values()) {
-      if (n.kind === "Action" && n.attrs.port === name) { const g = els.get(n.id); if (g) g.classList.toggle("hot", on); }
+      if (!n.call && portOf(n) && n.attrs.port === name) { const g = els.get(n.id); if (g) g.classList.toggle("hot", on); }
     }
   }
 
@@ -680,7 +852,7 @@
     applyView();
   }
   function zoomAt(f, cx, cy) {
-    const v = state.view, k = Math.min(4, Math.max(0.15, v.k * f));
+    const v = state.view, k = Math.min(4, Math.max(0.03, v.k * f));
     v.x = cx - (cx - v.x) * (k / v.k); v.y = cy - (cy - v.y) * (k / v.k); v.k = k; applyView();
   }
   function zoomCenter(f) { const r = stage.getBoundingClientRect(); zoomAt(f, r.width / 2, r.height / 2); }
@@ -782,7 +954,7 @@
       h("div", {}, h("b", {}, p.name), p.tFunction ? h("span", { class: "badge" }, "T-function") : null),
       h("span", { title: `${p.inputType} → ${p.outputType}` }, `${shortType(p.inputType)} → ${shortType(p.outputType)}`),
       p.default ? h("span", {}, `default: ${p.default}`) : null,
-      flowOfPort(p) ? h("div", {}, "opens ", flowLink(flowOfPort(p))) : null));
+      ...runsAt(def, wiringOf(def), p).map((run) => h("div", {}, "runs ", flowLink(run.def)))));
     }
     const tabs = Object.keys(def.code || {});
     if (tabs.length) {
@@ -796,7 +968,7 @@
         ["loops", state.graph.palette.loops.join(", ") || "none"]]));
     }
     out.push(h("p", { style: "color:var(--muted);font-size:11px;margin-top:14px" },
-      "Click a node to inspect it, double-click a box to fold it or to open the flow of the same name, drag to pan, scroll or pinch to zoom."));
+      "Click a node to inspect it, press + on a call to unfold the flow it runs (or double-click it), double-click a box to fold it, drag to pan, scroll or pinch to zoom."));
     return out;
   }
 
@@ -835,6 +1007,7 @@
 
   const KIND = {
     Action: "Calls a port: a dependency passed into the class.",
+    Call: "Calls a port, unfolded: inside is the flow the app passes there.",
     Passing: "A sequence: each step's result is the next step's input.",
     Tuple: "Pairs two values computed from the same input.",
     Ref: "Reads a value already in scope instead of its input.",
@@ -858,8 +1031,8 @@
       out.push(h("p", {}, h("span", { class: "badge" }, "T-function"), " The logic stops here and hands ",
         h("code", {}, port.inputType), " to the outside world (a screen, a user, a service), then continues with what comes back."));
     }
-    if (port && flowOfPort(port)) out.push(h("p", {}, "Opens ", flowLink(flowOfPort(port)), ", the flow of the same name (or double-click the box)."));
-    const pairs = [["label", n.label], ["id", n.id], ["slot", n.slot]];
+    if (runs(n).length) out.push(...runsPanel(n));
+    const pairs = [["label", n.label], ["id", n.id], ["flow", n.call ? n.def.name : null], ["slot", n.slot]];
     if (n.attrs.inputType != null) pairs.push(["type", `${n.attrs.inputType} → ${n.attrs.outputType}`]);
     if (port) pairs.push(["default", port.default]);
     if (n.kind === "Construct" && n.attrs.role) pairs.push(["role", n.attrs.role === "again" ? "loop again with this state" : "exit the loop with this result"]);
@@ -869,21 +1042,35 @@
     if (n.parent) links.push(h("div", {}, "in ", h("a", { class: "link", onclick: () => select(n.parent) }, describe(n.parent))));
     if (n.attrs.source) links.push(h("div", {}, "reads ", n.attrs.source === "input"
       ? h("code", {}, "input") : h("a", { class: "link", onclick: () => select(n.attrs.source) }, describe(n.attrs.source))));
-    for (const e of def.edges) if (e.kind === "value" && e.from === n.id) {
+    for (const e of state.edges) if (e.kind === "value" && e.from === n.id) {
       links.push(h("div", {}, `read as ${e.label} by `, h("a", { class: "link", onclick: () => select(e.to) }, describe(e.to))));
     }
     if (links.length) out.push(h("h2", {}, "Links"), ...links);
-    if (def.run) {
+    if (def.run && !n.call) {
       const times = (def.run.visits || {})[n.id] || 0;
       const calls = def.run.calls.filter((c) => c.node === n.id);
       out.push(h("h2", {}, "In the recorded run"), h("p", {}, times ? `Ran ${times} time${times === 1 ? "" : "s"}.` : "Never ran."));
       if (def.run.divergence && def.run.divergence.node === n.id) out.push(h("div", { class: "error" }, def.run.divergence.reason));
       out.push(...calls.map(callRow));
     }
-    if (isContainer(n)) {
+    if (isContainer(n) && n.kind !== "Call") {
       out.push(h("p", {}, h("button", { onclick: () => toggleCollapse(n.id) }, state.collapsed.has(n.id) ? "Unfold" : "Fold")));
     }
     out.push(h("p", {}, h("a", { class: "link", onclick: () => select(null) }, `← ${def.name}`)));
+    return out;
+  }
+  /** Which flow a call runs, where the app wires it so, and the ways to see it. */
+  function runsPanel(n) {
+    const all = runs(n), out = [h("h2", {}, all.length > 1 ? "Runs one of" : "Runs")];
+    if (all.length > 1) out.push(h("p", {}, `${n.def.name} is wired differently in different places of the app.`));
+    all.forEach((run, i) => {
+      const shown = n.kind === "Call" && n.run === run;
+      out.push(h("div", { class: "runs" }, h("b", {}, run.def.name), run.def.leaf ? h("span", { class: "badge leaf" }, "leaf") : null,
+        run.via ? h("div", {}, "inside ", h("code", {}, run.via)) : null,
+        h("div", { class: "where" }, run.guess ? "a guess, from the port's name: no wiring found" : `${run.at.file}:${run.at.line}`),
+        drawable(run) ? h("button", { onclick: () => toggleCall(n.id, shown ? undefined : i) }, shown ? "Fold" : "Unfold here") : null,
+        h("button", { onclick: () => showDefinition(run.def, false) }, "Open on its own")));
+    });
     return out;
   }
   function describe(id) { const n = state.nodes.get(id); return n ? `${n.kind} ${n.label} (${n.id})` : id; }
@@ -902,6 +1089,7 @@
   $("zoomOut").onclick = () => zoomCenter(0.8);
   $("effects").onclick = () => { state.effectsOnly = !state.effectsOnly; $("effects").setAttribute("aria-pressed", state.effectsOnly); applyHighlights(); };
   $("values").onclick = () => { state.allValues = !state.allValues; $("values").setAttribute("aria-pressed", state.allValues); applyHighlights(); };
+  $("unfold").onclick = toggleCalls;
   $("open").onclick = () => $("file").click();
   $("file").onchange = async (e) => { const f = e.target.files[0]; if (f) tryLoad(await f.text()); };
   stage.addEventListener("dragover", (e) => e.preventDefault());
@@ -915,6 +1103,11 @@
     else if (e.key === "t") $("effects").click();
     else if (e.key === "v") $("values").click();
     else if (e.key === "d") $("dir").click();
+    else if (e.key === "u") {
+      const n = state.selected && state.nodes.get(state.selected);
+      if (n && (n.kind === "Call" || canUnfold(n))) toggleCall(n.id);
+      else if (!$("unfold").classList.contains("hidden")) toggleCalls();
+    }
     else if (e.key === "Escape") select(null);
   });
   function tryLoad(textOrObj) {

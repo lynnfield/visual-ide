@@ -139,6 +139,8 @@ class MultiplatformTest {
         assertThat(gradle.commonSourceRoots.map { it.toFile().canonicalFile.relativeTo(root).path })
             .containsExactlyInAnyOrder("shared/src/commonMain/kotlin", "shared/build/generated/config")
         assertThat(gradle.skippedModules).contains(":web").doesNotContain(":shared", ":server")
+        assertThat(gradle.wiringRoots.map { it.toFile().canonicalFile.relativeTo(root).path })
+            .describedAs("what the engine can't open, for its wiring").containsExactly("web/src/jsMain/kotlin")
         assertThat(gradle.includedBuilds.map { it.toFile().canonicalFile }).containsExactly(File(root, "library"))
         assertThat(gradle.classpath.map { it.toFile().canonicalFile })
             .describedAs("the included build's jar, built; not the jar of a module whose sources are read")

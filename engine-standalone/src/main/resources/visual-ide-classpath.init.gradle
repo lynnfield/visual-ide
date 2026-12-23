@@ -2,7 +2,8 @@
 // every module, the main compile classpath, Kotlin source roots and JVM target: "CP <path>",
 // "SRC <path>", "JVM_TARGET <v>". For Kotlin Multiplatform also "COMMON <path>" (a source root whose
 // code is shared between targets) and "SKIP <module>" (no JVM target, so nothing to analyse it
-// against) and "TESTS <dir>" (its JVM tests' source folder); for a build with included builds,
+// against), "TESTS <dir>" (its JVM tests' source folder) and "WIRING <dir>" (a source folder of its other
+// targets, where an app may wire its flows: only its syntax is read); for a build with included builds,
 // "INCLUDED <dir>" each.
 //
 // It runs with the configuration cache off (GradleClasspath): the task reads the project model.
@@ -57,6 +58,15 @@ allprojects { p ->
             if (p == p.rootProject) p.gradle.includedBuilds.each { println "INCLUDED " + it.projectDir }
             def jvmTarget = compile?.hasProperty("compilerOptions") ? compile.compilerOptions.jvmTarget.getOrNull()?.target : null
             if (jvmTarget != null) println "JVM_TARGET " + jvmTarget
+            if (multiplatform) {
+                def read = (jvm?.allKotlinSourceSets ?: []).collectMany { it.kotlin.srcDirs } as Set
+                def buildDir = p.layout.buildDirectory.get().asFile.toPath()
+                p.extensions.findByName("kotlin").targets
+                    .collectMany { it.compilations.findByName("main")?.allKotlinSourceSets ?: [] }
+                    .collectMany { it.kotlin.srcDirs }.toSet()
+                    .findAll { it.exists() && !(it in read) && !it.toPath().startsWith(buildDir) }
+                    .each { println "WIRING " + it }
+            }
             if (jvm != null) {
                 jvmLibraries.each { println "CP " + it }
                 jvm.allKotlinSourceSets.each { sourceSet ->

@@ -28,10 +28,16 @@ and to this page, not a second renderer.
   often (`×3`), steps that never ran fade, the step where the run diverged gets a red outline (where
   it stopped waiting, a dashed blue one), and the side panel lists every recorded call (port, input
   → output, T-functions marked) with a link to its box; a selected step lists its own calls.
+- **Nested flows**: a call that runs another flow has a `+`. It unfolds that flow in place, at any depth;
+  `−` folds it back (a double-click or `u` does both). "Unfold calls" opens every call below the shown
+  flow, so a whole app reads as one diagram. A folded call says how many T-function calls it hides
+  (`3×T`). Which flow a call runs comes from the graph's `wiring` (`docs/graph-json.md`), and the side
+  panel gives the file and line that wires it. A flow wired differently in different places (a generic
+  `Form`) lists each: inside an unfolded caller there is only that caller's. Where no wiring was read, a
+  port with the name of a flow (`signIn` and `SignIn`) is taken to run it, and the panel says it's a guess.
 - **A whole app**: more than eight definitions become one list (flows, unreadable ones, leaves) instead
-  of a row of tabs, and the viewer opens on a flow that runs others and that none runs. A port with the
-  name of a flow (`signIn` and `SignIn`) links to it, as does a double-click on its box, and a flow
-  lists what runs it. That goes by the name alone: the graph doesn't say which class the wiring passes.
+  of a row of tabs, and the viewer opens on a flow that runs others and that none runs. The ports panel
+  links to the flow each port runs, and a flow lists what runs it.
 - Inspector: click a node for its kind, id, slot, its input → output type, attributes and links (parent, what a
   `Ref` reads, who reads a step). With nothing selected: file, signature, drift and parse errors,
   ports, the generated Kotlin (function, assembly, UI state flow), and the classpath's palette.
@@ -51,11 +57,13 @@ ways in; all take the whole graph object (or `{ "graph": … }`, or a single def
 | `window.VisualIde.load(graph)` | Scripts on the same page; also `select(id)`, `onSelect(callback)`, `graph`. |
 | Drop, **Open…**, or paste | A person with a `.graph.json` from `visual-ide-engine --graph`. |
 
-Loading a new graph for the same definition keeps the selection and folds (ids are structural), so a
+Loading a new graph for the same definition keeps the selection, folds and unfolded calls (ids are structural), so a
 host can push a fresh graph after every edit Claude makes.
 
 Out of the page: `visual-ide.select` (`{ type, definition, node }`) to the parent frame and to
-`onSelect` listeners whenever the selection changes. It is the first outgoing message, for "ask
+`onSelect` listeners whenever the selection changes. For a step inside an unfolded call, both
+name the inner flow and its own node, and `path` is the id on this diagram (`0.2/0.1`: the call's id, a
+slash, the id inside). It is the first outgoing message, for "ask
 Claude about this node" later; nothing consumes it yet.
 
 ## How it gets into Claude
@@ -93,6 +101,7 @@ The page's layout code is the part that would be swapped, not the model.
 
 ## Known limits
 
+- A recorded run is of one flow: inside an unfolded call its steps show no counts.
 - Layout is a fixed nested-box layout; very wide `when`s get wide. No minimap yet.
 - Only port calls draw their types on the box; every node has them in the inspector. Edges aren't
   labelled with the value that flows along them.
