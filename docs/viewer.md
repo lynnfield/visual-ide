@@ -35,6 +35,10 @@ and to this page, not a second renderer.
   panel gives the file and line that wires it. A flow wired differently in different places (a generic
   `Form`) lists each: inside an unfolded caller there is only that caller's. Where no wiring was read, a
   port with the name of a flow (`signIn` and `SignIn`) is taken to run it, and the panel says it's a guess.
+- **In a conversation** (a page up to 900 px wide): the flow runs top to bottom and takes the whole width,
+  because left to right it shrinks until nobody can read it. The side panel is behind "Details" (`i`) and
+  opens when a box is clicked. Where the host offers it (`availableDisplayModes`), "Full screen" asks for
+  the whole window (`ui/request-display-mode`). A direction the user picked is kept at any width.
 - **A whole app**: more than eight definitions become one list (flows, unreadable ones, leaves) instead
   of a row of tabs, and the viewer opens on a flow that runs others and that none runs. The ports panel
   links to the flow each port runs, and a flow lists what runs it.

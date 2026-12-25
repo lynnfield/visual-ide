@@ -19,6 +19,16 @@ The copies live outside this repo on purpose: a Claude session started inside it
 
 Each copy plays in a terminal, with 42 as the secret: `build/install/guess-game/bin/guess-game`.
 
+## Where to run it
+
+In the Claude desktop app, Code tab, as local sessions: one in `live/`, one in `cleanup/`, with
+**Worktree** off (each copy already is one) and **Accept edits** on. The flow, the change and the run are
+drawn in the conversation. Each copy's `.claude/settings.json` allows the plugin's tools, Gradle and the
+read-only git commands, so no permission prompt interrupts the recording.
+
+If the picture doesn't show up in the conversation, ask Claude for a link to the HTML file: it opens in
+the app's Browser pane.
+
 ## What to ask
 
 In `live/`:
@@ -34,8 +44,11 @@ In `cleanup/`:
 2. `Trace journals/win.journal.json on the flow.`
 3. `Turn that recording into a regression test, then fix the bug.`
 
-In a terminal Claude gives the path of an HTML file under `build/visual-ide/`: `flow.html`
-(the flow), `diff.html` (the changes marked) and `run.html` (the recorded run). Open it in a browser.
+After the third question in `live/`, click the `+` on `afterMiss`: the call unfolds and shows the new
+T-function, the hint, inside it.
+
+Each view is also an HTML file under `build/visual-ide/`: `flow.html` (the flow), `diff.html` (the
+changes marked) and `run.html` (the recorded run). In a terminal, open that in a browser.
 
 ## The README's GIF
 

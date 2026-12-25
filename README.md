@@ -17,6 +17,10 @@ In Claude Code:
 /plugin install visual-ide@visual-ide
 ```
 
+In the Claude desktop app, start a local session in the Code tab, click **+** next to the prompt box,
+open the plugin browser (**Add plugins**, or **Plugins > Browse plugins**), add the marketplace
+`lynnfield/visual-ide` and install **visual-ide**.
+
 You need macOS or Linux and Java 21 or newer. The first session downloads the engine that reads your
 code (about 85 MB, once). It runs on your machine.
 
@@ -29,6 +33,8 @@ git clone https://github.com/lynnfield/visual-ide.git
 cd visual-ide/demo/GuessGameDemo
 claude
 ```
+
+In the desktop app, start a local session in that `GuessGameDemo` folder instead of running `claude`.
 
 1. Ask **"Show me the flow of GuessGame."** Claude draws the diagram above. In the Claude desktop app
    it appears in the conversation; in a terminal you get an HTML file to open in your browser.

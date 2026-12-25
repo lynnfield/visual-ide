@@ -140,7 +140,7 @@ data class FlowGraph(
                 Port(name, io.first, io.second, tFunction = default == Show, default = default?.let { "Show" })
             }
             val tFunctions = ports.filter { it.tFunction }.mapTo(mutableSetOf()) { it.name }
-            val builder = Builder(tFunctions, types)
+            val builder = Builder(tFunctions, types, definition.declaredTypes?.ports.orEmpty())
             val root = definition.body?.let {
                 builder.visit(it, id = "0", parent = null, slot = "body", scope = Scope(mapOf(ActionDefinition.INPUT_PARAM_NAME to DEFINITION_INPUT)))
             }
@@ -176,6 +176,7 @@ data class FlowGraph(
     private class Builder(
         val tFunctions: Set<String>,
         val types: Map<ActionLayout, Pair<String, String>>,
+        val declaredPorts: Map<String, Pair<String, String>>,
     ) {
         val nodes = mutableListOf<Node>()
         val edges = mutableListOf<Edge>()
@@ -309,7 +310,8 @@ data class FlowGraph(
                 else -> layout::class.simpleName.orEmpty() to (layout::class.simpleName.orEmpty())
             }
             types[layout]?.let { (input, output) ->
-                attrs["inputType"] = input
+                // A port says itself what it takes. The value flowing in may only have a type variable (a property read, [Project]).
+                attrs["inputType"] = (layout as? Action)?.let { declaredPorts[it.name]?.first } ?: input
                 attrs["outputType"] = output
             }
             nodes[index] = Node(id, kind, label, parent, slot, children, attrs)
