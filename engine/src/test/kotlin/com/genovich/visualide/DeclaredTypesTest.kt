@@ -177,4 +177,23 @@ class DeclaredTypesTest {
         assertThat(io("0.0.3.2.0")).isEqualTo("specimen.Comparison" to "kotlin.Unit") // showResult on Correct
         assertThat(graph.nodes).allSatisfy { node -> assertThat(node.attrs).containsKeys("inputType", "outputType") }
     }
+
+    @Test
+    fun `a port after a property read shows the type it declares`() {
+        val graph = FlowGraph.definitionOf(
+            ActionDefinition(
+                name = "AskAgain",
+                body = Passing(listOf(Project("secret"), Action("askGuess"))),
+                portDefaults = emptyMap(),
+                declaredTypes = DeclaredTypes(
+                    typeParameters = emptyList(),
+                    inputType = "game.Round",
+                    outputType = "kotlin.Int",
+                    ports = linkedMapOf("askGuess" to ("kotlin.Int" to "kotlin.Int")),
+                ),
+            ),
+        )
+        val askGuess = graph.nodes.single { it.attrs["port"] == "askGuess" }
+        assertThat(askGuess.attrs["inputType"]).isEqualTo("kotlin.Int")
+    }
 }

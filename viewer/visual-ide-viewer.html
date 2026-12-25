@@ -142,9 +142,14 @@
   text.types { fill: var(--muted); font: 11px var(--mono); }
   text.loopLabel { fill: var(--again); font: 600 10px var(--sans); }
   .hidden { display: none; }
-  @media (max-width: 720px) {
-    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr 40%; }
-    aside { border-left: none; border-top: 1px solid var(--line); }
+  /* As narrow as a conversation: the flow takes the whole width, the panel comes up from below on request. */
+  @media (min-width: 901px) { #details { display: none; } }
+  @media (max-width: 900px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    header { grid-column: 1; }
+    aside { display: none; border-left: none; border-top: 1px solid var(--line); }
+    #app.details { grid-template-rows: auto 1fr 40%; }
+    #app.details aside { display: block; }
   }
 </style>
 </head>
@@ -161,6 +166,8 @@
     <button id="zoomIn" title="Zoom in (+)">+</button>
     <button id="unfold" class="hidden" title="Unfold every call to another flow, or fold them all (u)">Unfold calls</button>
     <button id="fit" title="Fit (f)">Fit</button>
+    <button id="details" aria-pressed="false" title="Show the side panel: changes, recorded calls, ports, code (i)">Details</button>
+    <button id="full" class="hidden" aria-pressed="false" title="Fill the window, or go back to the conversation">Full screen</button>
     <button id="open" title="Open a .graph.json file">Open…</button>
     <input id="file" type="file" accept=".json,application/json" class="hidden">
   </header>
@@ -215,7 +222,8 @@
     allValues: false,
     view: { x: 0, y: 0, k: 1 },
     codeTab: "function",
-    dir: (() => { try { return localStorage.getItem("visual-ide.dir") || "LR"; } catch (e) { return "LR"; } })(),
+    chosenDir: (() => { try { return localStorage.getItem("visual-ide.direction"); } catch (e) { return null; } })(),
+    dir: "LR",            // chosenDir, or what suits the width
   };
   const els = new Map();  // id -> rendered <g>
   const listeners = [];   // VisualIde.onSelect callbacks
@@ -775,6 +783,7 @@
     state.selected = id;
     applyHighlights();
     renderSide();
+    if (id) setDetails(true);
     const node = id && state.nodes.get(id);
     // A node inside an unfolded call is reported as the flow it belongs to has it; `path` is its id on this diagram.
     const message = { type: "visual-ide.select", definition: node ? node.def.name : state.def && state.def.name, node: node ? node.own : null, path: node ? node.id : null };
@@ -887,7 +896,10 @@
   stage.addEventListener("pointerup", up); stage.addEventListener("pointercancel", up);
   // A click on empty canvas (not the end of a pan) goes back to the definition overview.
   svg.addEventListener("click", () => { if (!moved) select(null); });
-  new ResizeObserver(() => { if (state.bounds && !state.userMoved) fit(); }).observe(stage);
+  new ResizeObserver(() => {
+    if (suitedDir() !== state.dir) setDir(suitedDir());
+    else if (state.bounds && !state.userMoved) fit();
+  }).observe(stage);
 
   // ---- side panel ----------------------------------------------------------------------------
   function h(tag, attrs, ...children) {
@@ -1077,14 +1089,23 @@
 
   // ---- toolbar, keys, files -----------------------------------------------------------------
   $("fit").onclick = fit;
+  /** Left to right, unless the page is as narrow as a conversation: there a flow only reads top to bottom. */
+  const narrow = window.matchMedia("(max-width: 900px)");
+  function suitedDir() { return state.chosenDir || (narrow.matches ? "TB" : "LR"); }
   function setDir(dir) {
     state.dir = dir;
-    try { localStorage.setItem("visual-ide.dir", dir); } catch (e) { /* no storage: the default next time */ }
     $("dir").textContent = dir === "LR" ? "Top to bottom" : "Left to right";
     if (state.def) { render(); fit(); }
   }
-  $("dir").onclick = () => setDir(state.dir === "LR" ? "TB" : "LR");
-  setDir(state.dir);
+  $("dir").onclick = () => {
+    state.chosenDir = state.dir === "LR" ? "TB" : "LR";
+    try { localStorage.setItem("visual-ide.direction", state.chosenDir); } catch (e) { /* no storage: the default next time */ }
+    setDir(state.chosenDir);
+  };
+  setDir(suitedDir());
+  /** The side panel, where the page is too narrow to always show it. */
+  function setDetails(on) { $("app").classList.toggle("details", on); $("details").setAttribute("aria-pressed", on); }
+  $("details").onclick = () => setDetails(!$("app").classList.contains("details"));
   $("zoomIn").onclick = () => zoomCenter(1.25);
   $("zoomOut").onclick = () => zoomCenter(0.8);
   $("effects").onclick = () => { state.effectsOnly = !state.effectsOnly; $("effects").setAttribute("aria-pressed", state.effectsOnly); applyHighlights(); };
@@ -1103,6 +1124,7 @@
     else if (e.key === "t") $("effects").click();
     else if (e.key === "v") $("values").click();
     else if (e.key === "d") $("dir").click();
+    else if (e.key === "i") $("details").click();
     else if (e.key === "u") {
       const n = state.selected && state.nodes.get(state.selected);
       if (n && (n.kind === "Call" || canUnfold(n))) toggleCall(n.id);
@@ -1119,6 +1141,21 @@
   // Plain postMessage ({type: "visual-ide.graph", graph}) and the MCP Apps protocol (JSON-RPC 2.0:
   // ui/initialize, then ui/notifications/tool-result carrying the tool's structuredContent).
   let rpcId = 1;
+  /** What the host says about where this page is shown: in the conversation, or filling the window. */
+  function hostContext(context) {
+    if (!context) return;
+    if (context.availableDisplayModes) $("full").classList.toggle("hidden", !context.availableDisplayModes.includes("fullscreen"));
+    if (context.displayMode) {
+      mcp.full = context.displayMode === "fullscreen";
+      $("full").textContent = mcp.full ? "Exit full screen" : "Full screen";
+      $("full").setAttribute("aria-pressed", mcp.full);
+    }
+  }
+  $("full").onclick = () => {
+    mcp.modeId = rpcId++;
+    window.parent.postMessage({ jsonrpc: "2.0", id: mcp.modeId, method: "ui/request-display-mode",
+      params: { mode: mcp.full ? "inline" : "fullscreen" } }, "*");
+  };
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m || typeof m !== "object") return;
@@ -1126,7 +1163,12 @@
     if (m.jsonrpc !== "2.0") return;
     if (m.id === mcp.initId && m.result) {
       window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} }, "*");
+      hostContext(m.result.hostContext);
       reportSize();
+    } else if (m.id === mcp.modeId && m.result) {
+      hostContext({ displayMode: m.result.mode });
+    } else if (m.method === "ui/notifications/host-context-changed") {
+      hostContext(m.params);
     } else if (m.method === "ui/notifications/tool-result") {
       const r = m.params || {};
       const sc = r.structuredContent;
@@ -1137,7 +1179,7 @@
       }
     }
   });
-  const mcp = { initId: null };
+  const mcp = { initId: null, modeId: null, full: false };
   function reportSize() {
     window.parent.postMessage({ jsonrpc: "2.0", method: "ui/notifications/size-changed",
       params: { width: Math.round(document.documentElement.clientWidth), height: 640 } }, "*");

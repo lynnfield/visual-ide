@@ -18,6 +18,7 @@ has. `show_flow` as an MCP App, `flow_diff` and the review skill/agent build on 
   takes its declared types), the input is the declared input, the output the declared output.
   Inference only mints a variable for what the class leaves open, named `T1`, `T2`… skipping names
   the class already uses. Without declared types nothing changes: `Input`, `T1`…`Tn` as before.
+  A port call shows the input its port declares, also after a property read, whose own type stays a variable.
 - **Generation follows**: `generate`, `generateAssembly` and `generateUiStateFlow` write the real
   types, and drop the `<…>` list when there are no type parameters. The UI-state flow keeps the
   type parameters its T-function ports use, now also when nested (`List<B>` uses `B`).
